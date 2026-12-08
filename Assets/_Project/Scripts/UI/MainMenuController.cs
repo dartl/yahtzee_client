@@ -26,8 +26,13 @@ namespace Yahtzee.UI
         private MainMenuScreen _menu;
         private TextMeshProUGUI _offlineNotice;
         private RectTransform _profileCard;
+        private TextMeshProUGUI _balanceLabel;
+        private TextMeshProUGUI _ratingLabel;
         private Image _coinIcon;
         private Image _ratingIcon;
+        private Image _divider;
+        private Image _divider2;
+        private Button _coinsPlusButton;
         private GameObject _connectionPanel;
         private Text _connectionLabel;
         private Button _reconnectButton;
@@ -41,6 +46,16 @@ namespace Yahtzee.UI
             _menu = GetComponent<MainMenuScreen>();
             EnsureProfileLabels();
             ShowStoredProfile();
+        }
+
+        /// <summary>
+        /// Re-apply profile card metrics after CanvasScaler returns to the menu reference
+        /// (gameplay uses Pilot 375×840 and would otherwise leave oversized TMP/icons).
+        /// </summary>
+        public void RefreshMenuChrome()
+        {
+            EnsureProfileLabels();
+            SyncBalanceFromNetwork();
         }
 
         private void OnEnable()
@@ -57,10 +72,14 @@ namespace Yahtzee.UI
 
             SyncBalanceFromNetwork();
             RefreshOnlinePlayLocks();
-            if (NetworkManager.Instance != null && NetworkManager.Instance.ConnectionDropped)
+            if (NetworkManager.Instance != null
+                && NetworkManager.Instance.ConnectionDropped
+                && NetworkManager.Instance.ActiveMatchId.HasValue)
                 ShowConnectionPanel();
             else if (NetworkManager.Instance != null && NetworkManager.Instance.ActiveMatchId.HasValue)
                 ResumeOnlineMatch();
+            else
+                HideConnectionPanel();
         }
 
         private void OnDisable()
@@ -191,7 +210,8 @@ namespace Yahtzee.UI
                 return;
 
             RefreshOnlinePlayLocks();
-            if (pending || network.ConnectionDropped)
+            // Only unfinished online matches need the reconnect modal — not a soft idle disconnect.
+            if (pending)
                 ShowConnectionPanel();
         }
 
@@ -251,19 +271,19 @@ namespace Yahtzee.UI
                 return;
 
             ShowStoredProfile();
+            RefreshOnlinePlayLocks();
             if (_menu != null)
                 _menu.SetOnlinePlayAvailable(false);
 
-            EnsureOfflineNotice();
-            PlaceOfflineNotice();
-            if (NetworkManager.Instance != null && NetworkManager.Instance.ConnectionDropped)
+            // No banner over hero dice — Online stays locked via RefreshOnlinePlayLocks.
+            HideOfflineNotice();
+            // Soft network loss without a live match: keep Offline/bot play free of modals.
+            if (NetworkManager.Instance != null
+                && NetworkManager.Instance.ConnectionDropped
+                && NetworkManager.Instance.ActiveMatchId.HasValue)
             {
                 ShowConnectionPanel();
-                return;
             }
-
-            if (_offlineNotice != null)
-                _offlineNotice.gameObject.SetActive(true);
         }
 
         private void ApplyProfile(ProfileResponse profile)
@@ -275,7 +295,7 @@ namespace Yahtzee.UI
             }
 
             var nickname = string.IsNullOrWhiteSpace(profile.Nickname)
-                ? PlayerPrefs.GetString(LocalNicknameKey, "Гость")
+                ? PlayerPrefs.GetString(LocalNicknameKey, GameText.Get("ui.common.guest"))
                 : profile.Nickname.Trim();
             var coins = profile.SoftCurrency.ToString(CultureInfo.InvariantCulture);
             var mmr = profile.Mmr.ToString(CultureInfo.InvariantCulture);
@@ -293,7 +313,7 @@ namespace Yahtzee.UI
 
         private void HandleSkinCurrency(int coins)
         {
-            var nickname = PlayerPrefs.GetString(LocalNicknameKey, "Гость");
+            var nickname = PlayerPrefs.GetString(LocalNicknameKey, GameText.Get("ui.common.guest"));
             var mmr = PlayerPrefs.GetString(LocalMmrKey, "1000");
             var text = coins.ToString(CultureInfo.InvariantCulture);
             PlayerPrefs.SetString(LocalCoinsKey, text);
@@ -326,7 +346,7 @@ namespace Yahtzee.UI
         private void ShowStoredProfile()
         {
             WriteProfile(
-                PlayerPrefs.GetString(LocalNicknameKey, "Гость"),
+                PlayerPrefs.GetString(LocalNicknameKey, GameText.Get("ui.common.guest")),
                 PlayerPrefs.GetString(LocalCoinsKey, "0"),
                 PlayerPrefs.GetString(LocalMmrKey, "0"));
         }
@@ -336,10 +356,14 @@ namespace Yahtzee.UI
             EnsureProfileLabels();
             if (nicknameText != null)
                 nicknameText.text = nickname;
+            if (_balanceLabel != null)
+                _balanceLabel.text = GameText.Get("ui.menu.coins");
             if (coinBalanceText != null)
-                coinBalanceText.text = "Баланс: " + coins;
+                coinBalanceText.text = coins;
+            if (_ratingLabel != null)
+                _ratingLabel.text = GameText.Get("ui.menu.rating");
             if (mmrText != null)
-                mmrText.text = "Рейтинг: " + mmr;
+                mmrText.text = mmr;
         }
 
         private void EnsureProfileLabels()
@@ -348,74 +372,258 @@ namespace Yahtzee.UI
             {
                 _profileCard = UiFactory.CreateFramedCard(transform, "ProfileCard");
                 _profileCard.SetSiblingIndex(2);
-                UiFactory.Place(_profileCard, 0.06f, 0.91f, 0.94f, 0.985f);
+                // Player card: left 24, top 28, 394×92 on 442×889
+                UiFactory.PlaceExact(_profileCard, 24f / 442f, 1f - 120f / 889f, 418f / 442f, 1f - 28f / 889f);
 
+                var cardImage = _profileCard.GetComponent<Image>();
+                if (cardImage != null)
+                    cardImage.color = UIThemeConfig.CardBg;
+
+                EnsureDividers();
                 _coinIcon = UiFactory.CreateBadge(_profileCard, "CoinIcon", true);
-                PlaceBadge(_coinIcon.rectTransform, 0.4f);
                 _ratingIcon = UiFactory.CreateBadge(_profileCard, "RatingIcon", false);
-                PlaceBadge(_ratingIcon.rectTransform, 0.7f);
+                EnsureCoinsPlus();
             }
 
             if (nicknameText == null)
-                nicknameText = UiFactory.CreateAutoLabel(_profileCard, "Nickname", "Гость", TextAlignmentOptions.MidlineLeft);
+                nicknameText = UiFactory.CreateFigmaLabel(
+                    _profileCard,
+                    "Nickname",
+                    "Guest",
+                    15f,
+                    FontWeight.SemiBold,
+                    UIThemeConfig.TextPrimary,
+                    TextAlignmentOptions.MidlineLeft);
             else
                 nicknameText.transform.SetParent(_profileCard, false);
-            UiFactory.Place(nicknameText.rectTransform, 0.03f, 0.12f, 0.38f, 0.88f);
+            // Nickname | Монеты (chest + value +) | Рейтинг (trophy + value)
+            UiFactory.StyleFigmaTmp(
+                nicknameText,
+                nicknameText.text,
+                15f,
+                FontWeight.SemiBold,
+                UIThemeConfig.TextPrimary,
+                TextAlignmentOptions.MidlineLeft);
+            // Measured from Figma header: Guest | Монеты | Рейтинг
+            UiFactory.PlaceExact(nicknameText.rectTransform, 16f / 394f, 1f - 60f / 92f, 124f / 394f, 1f - 32f / 92f);
+
+            if (_balanceLabel == null)
+                _balanceLabel = UiFactory.CreateFigmaLabel(
+                    _profileCard,
+                    "BalanceLabel",
+                    GameText.Get("ui.menu.coins"),
+                    11f,
+                    FontWeight.Medium,
+                    UIThemeConfig.TextMuted,
+                    TextAlignmentOptions.TopLeft);
+            else
+                UiFactory.StyleFigmaTmp(
+                    _balanceLabel,
+                    GameText.Get("ui.menu.coins"),
+                    11f,
+                    FontWeight.Medium,
+                    UIThemeConfig.TextMuted,
+                    TextAlignmentOptions.TopLeft);
+            // Coins cell between dividers 133↔258. Left content (Монеты / icon_money) at 138 → pad 5.
+            // Mirror that pad on the right for the 28px top-up chip.
+            const float coinsContentLeft = 138f;
+            const float coinsDividerRight = 133f;
+            const float ratingDividerLeft = 258f;
+            const float plusSizeFigma = 28f;
+            var coinsSidePad = coinsContentLeft - coinsDividerRight;
+            var plusLeft = ratingDividerLeft - coinsSidePad - plusSizeFigma;
+
+            UiFactory.PlaceExact(
+                _balanceLabel.rectTransform,
+                coinsContentLeft / 394f,
+                1f - 32f / 92f,
+                plusLeft / 394f,
+                1f - 18f / 92f);
 
             if (coinBalanceText == null)
-                coinBalanceText = UiFactory.CreateAutoLabel(_profileCard, "Coins", "Баланс: 0", TextAlignmentOptions.MidlineLeft);
+                coinBalanceText = UiFactory.CreateFigmaLabel(
+                    _profileCard,
+                    "Coins",
+                    "0",
+                    19f,
+                    FontWeight.SemiBold,
+                    UIThemeConfig.TextPrimary,
+                    TextAlignmentOptions.MidlineLeft);
             else
+            {
                 coinBalanceText.transform.SetParent(_profileCard, false);
-            UiFactory.Place(coinBalanceText.rectTransform, 0.46f, 0.12f, 0.68f, 0.88f);
+                UiFactory.StyleFigmaTmp(
+                    coinBalanceText,
+                    coinBalanceText.text,
+                    19f,
+                    FontWeight.SemiBold,
+                    UIThemeConfig.TextPrimary,
+                    TextAlignmentOptions.MidlineLeft);
+            }
+
+            // Coins / MMR badges — slightly smaller than row/tile icons.
+            var valueIconSize = UiFactory.FigmaPx(20f);
+            if (_coinIcon != null)
+                _coinIcon.preserveAspect = true;
+            PlaceBadge(_coinIcon.rectTransform, coinsContentLeft / 394f, 56f / 92f, valueIconSize);
+            UiFactory.PlaceExact(
+                coinBalanceText.rectTransform,
+                163f / 394f,
+                1f - 70f / 92f,
+                (plusLeft - 4f) / 394f,
+                1f - 40f / 92f);
+            PlacePlusChip(_coinsPlusButton, plusLeft / 394f, 56f / 92f, UiFactory.FigmaPx(plusSizeFigma));
+
+            if (_ratingLabel == null)
+                _ratingLabel = UiFactory.CreateFigmaLabel(
+                    _profileCard,
+                    "RatingLabel",
+                    GameText.Get("ui.menu.rating"),
+                    11f,
+                    FontWeight.Medium,
+                    UIThemeConfig.TextMuted,
+                    TextAlignmentOptions.TopLeft);
+            else
+                UiFactory.StyleFigmaTmp(
+                    _ratingLabel,
+                    GameText.Get("ui.menu.rating"),
+                    11f,
+                    FontWeight.Medium,
+                    UIThemeConfig.TextMuted,
+                    TextAlignmentOptions.TopLeft);
+            UiFactory.PlaceExact(_ratingLabel.rectTransform, 272f / 394f, 1f - 32f / 92f, 0.98f, 1f - 18f / 92f);
 
             if (mmrText == null)
-                mmrText = UiFactory.CreateAutoLabel(_profileCard, "Mmr", "Рейтинг: 0", TextAlignmentOptions.MidlineLeft);
+                mmrText = UiFactory.CreateFigmaLabel(
+                    _profileCard,
+                    "Mmr",
+                    "0",
+                    19f,
+                    FontWeight.SemiBold,
+                    UIThemeConfig.TextPrimary,
+                    TextAlignmentOptions.MidlineLeft);
             else
+            {
                 mmrText.transform.SetParent(_profileCard, false);
-            UiFactory.Place(mmrText.rectTransform, 0.76f, 0.12f, 0.98f, 0.88f);
+                UiFactory.StyleFigmaTmp(
+                    mmrText,
+                    mmrText.text,
+                    19f,
+                    FontWeight.SemiBold,
+                    UIThemeConfig.TextPrimary,
+                    TextAlignmentOptions.MidlineLeft);
+            }
+
+            if (_ratingIcon != null)
+            {
+                _ratingIcon.preserveAspect = true;
+                _ratingIcon.rectTransform.localEulerAngles = Vector3.zero;
+                PlaceBadge(_ratingIcon.rectTransform, 274f / 394f, 56f / 92f, valueIconSize);
+            }
+
+            UiFactory.PlaceExact(mmrText.rectTransform, 298f / 394f, 1f - 70f / 92f, 0.98f, 1f - 40f / 92f);
         }
 
-        private static void PlaceBadge(RectTransform rect, float x)
+        private void EnsureDividers()
         {
-            rect.anchorMin = new Vector2(x, 0.18f);
-            rect.anchorMax = new Vector2(x, 0.82f);
+            if (_divider == null)
+            {
+                var go = new GameObject("Divider", typeof(RectTransform), typeof(Image));
+                go.layer = gameObject.layer;
+                go.transform.SetParent(_profileCard, false);
+                _divider = go.GetComponent<Image>();
+                _divider.sprite = UiFactory.SolidSprite;
+                _divider.color = new Color(0.90f, 0.91f, 0.88f, 1f);
+                _divider.raycastTarget = false;
+            }
+
+            // Nickname | coins
+            UiFactory.PlaceExact(_divider.rectTransform, 132f / 394f, 22f / 92f, 133f / 394f, 70f / 92f);
+
+            if (_divider2 == null)
+            {
+                var go2 = new GameObject("Divider2", typeof(RectTransform), typeof(Image));
+                go2.layer = gameObject.layer;
+                go2.transform.SetParent(_profileCard, false);
+                _divider2 = go2.GetComponent<Image>();
+                _divider2.sprite = UiFactory.SolidSprite;
+                _divider2.color = new Color(0.90f, 0.91f, 0.88f, 1f);
+                _divider2.raycastTarget = false;
+            }
+
+            // Coins | rating
+            UiFactory.PlaceExact(_divider2.rectTransform, 258f / 394f, 22f / 92f, 259f / 394f, 70f / 92f);
+        }
+
+        private void EnsureCoinsPlus()
+        {
+            if (_coinsPlusButton != null)
+                return;
+
+            var stale = _profileCard.Find("CoinsPlus");
+            if (stale != null)
+                UiFactory.DestroyUiObject(stale.gameObject);
+
+            _coinsPlusButton = UiFactory.CreateCoinsPlusButton(_profileCard);
+            _coinsPlusButton.onClick.AddListener(OpenShopFromPlus);
+        }
+
+        private void OpenShopFromPlus()
+        {
+            if (_menu == null)
+                _menu = GetComponent<MainMenuScreen>();
+            if (_menu == null || UIManager.Instance == null)
+                return;
+
+            // Reuse menu gate (auth + shop flag) via public shop entry.
+            _menu.OpenShopFromProfile();
+        }
+
+        private static void PlaceBadge(RectTransform rect, float xAnchor, float yNormFromBottom, float size)
+        {
+            if (rect == null)
+                return;
+
+            var y = 1f - yNormFromBottom;
+            rect.anchorMin = new Vector2(xAnchor, y);
+            rect.anchorMax = new Vector2(xAnchor, y);
             rect.pivot = new Vector2(0f, 0.5f);
             rect.anchoredPosition = Vector2.zero;
-            rect.sizeDelta = new Vector2(26f, 0f);
+            rect.sizeDelta = new Vector2(size, size);
             rect.localScale = Vector3.one;
         }
 
-        private void EnsureOfflineNotice()
+        private static void PlacePlusChip(Button button, float xAnchor, float yNormFromBottom, float size)
         {
-            if (_offlineNotice != null)
+            if (button == null)
                 return;
 
-            _offlineNotice = UiFactory.CreateAutoLabel(
-                transform,
-                "OfflineNotice",
-                "Игра в офлайн-режиме",
-                TextAlignmentOptions.Center);
-            UiFactory.Place(_offlineNotice.rectTransform, 0.1f, 0.75f, 0.9f, 0.81f);
-            _offlineNotice.color = new Color(1f, 0.86f, 0.45f, 1f);
-            _offlineNotice.enableAutoSizing = true;
-            _offlineNotice.fontSizeMin = 16f;
-            _offlineNotice.fontSizeMax = 24f;
-            _offlineNotice.gameObject.SetActive(false);
-        }
+            // Left-edge anchor matches coin/mmr badges; chip itself is square like Figma 28×28.
+            var rect = button.GetComponent<RectTransform>();
+            var y = 1f - yNormFromBottom;
+            rect.anchorMin = new Vector2(xAnchor, y);
+            rect.anchorMax = new Vector2(xAnchor, y);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = new Vector2(size, size);
+            rect.localScale = Vector3.one;
 
-        private void PlaceOfflineNotice()
-        {
-            if (_offlineNotice == null)
-                return;
-
-            UiFactory.Place(_offlineNotice.rectTransform, 0.1f, 0.75f, 0.9f, 0.81f);
-            _offlineNotice.transform.SetAsLastSibling();
+            UiFactory.EnsureCoinsPlusChrome(button);
         }
 
         private void HideOfflineNotice()
         {
+            // Legacy yellow «Игра в офлайн-режиме» sat on top of the hero dice — remove if present.
             if (_offlineNotice != null)
+            {
                 _offlineNotice.gameObject.SetActive(false);
+                Destroy(_offlineNotice.gameObject);
+                _offlineNotice = null;
+            }
+
+            var leftover = transform.Find("OfflineNotice");
+            if (leftover != null)
+                Destroy(leftover.gameObject);
         }
 
         private void HandleConnectionLost()
@@ -424,7 +632,11 @@ namespace Yahtzee.UI
                 return;
 
             RefreshOnlinePlayLocks();
-            ShowConnectionPanel();
+            // Reconnect modal is for interrupted online matches only.
+            if (NetworkManager.Instance != null && NetworkManager.Instance.ActiveMatchId.HasValue)
+                ShowConnectionPanel();
+            else
+                HideConnectionPanel();
         }
 
         private void HandleConnectionRestored()
@@ -509,8 +721,7 @@ namespace Yahtzee.UI
             _connectionLabel.resizeTextMaxSize = 26;
             UiFactory.Place(_connectionLabel.rectTransform, 0.08f, 0.44f, 0.92f, 0.92f);
 
-            _reconnectButton = UiFactory.CreateButton(_connectionPanel.transform, GameText.Get("ui.connection.reconnect"));
-            UiFactory.StyleAccent(_reconnectButton);
+            _reconnectButton = UiFactory.CreatePrimaryButton(_connectionPanel.transform, GameText.Get("ui.connection.reconnect"));
             UiFactory.Place(_reconnectButton.GetComponent<RectTransform>(), 0.14f, 0.1f, 0.86f, 0.36f);
             _reconnectButton.onClick.AddListener(OnReconnectClicked);
             _connectionPanel.SetActive(false);
@@ -568,14 +779,13 @@ namespace Yahtzee.UI
                 return;
 
             var network = NetworkManager.Instance;
-            // Active unfinished match blocks starting a new one until it ends or reconnect succeeds into gameplay.
-            var canStartNew = network != null
+            var onlineOk = network != null
+                && network.IsAuthenticated
                 && !network.ConnectionDropped
                 && !network.ActiveMatchId.HasValue
-                && ClientGate.MatchmakingEnabled
-                && ClientGate.LobbiesEnabled;
-            _menu.SetOnlinePlayAvailable(canStartNew);
-            _menu.SetShopAvailable(ClientGate.ShopEnabled && !_banned);
+                && (ClientGate.MatchmakingEnabled || ClientGate.LobbiesEnabled);
+            _menu.SetOnlinePlayAvailable(onlineOk);
+            _menu.SetShopAvailable(ClientGate.ShopEnabled && !_banned && network != null && network.IsAuthenticated);
         }
 
         private void ResumeOnlineMatch()

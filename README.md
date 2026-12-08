@@ -32,7 +32,7 @@
 | `Assets/_Project/Resources/YahtzeeConfig.asset` | URL API, Reverb, правила, таймауты |
 | `Assets/_Project/Resources/Themes/` | UI / board темы (Classic Clean) |
 | `Assets/_Project/Scripts/` | Весь игровой код |
-| `Assets/Resources/Localization/` | `en.json` / `ru.json` |
+| `Assets/_Project/Resources/Localization/` | `en.json` / `ru.json` |
 | `Docs/store-notes.md` | Заметки для стора |
 | `.cursorrules` | Контракт клиента ↔ сервера для агентов/разработки |
 

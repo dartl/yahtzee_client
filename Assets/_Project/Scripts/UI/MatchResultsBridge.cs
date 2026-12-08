@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Yahtzee.Localization;
 using Yahtzee.Network;
 
 namespace Yahtzee.UI
@@ -16,9 +17,17 @@ namespace Yahtzee.UI
     public static class MatchResultsBridge
     {
         public static IReadOnlyList<MatchResultRow> Rows { get; private set; } = Array.Empty<MatchResultRow>();
-        public static string Headline { get; private set; } = "Итоги партии";
+        private static string _headline;
+        private static string _rematchLabel;
+
+        // Defaults resolve lazily so the active locale is read at display time, not at type load.
+        public static string Headline => string.IsNullOrWhiteSpace(_headline)
+            ? GameText.Get("ui.results.headline")
+            : _headline;
         public static bool CanRematch { get; private set; }
-        public static string RematchLabel { get; private set; } = "Ещё раз";
+        public static string RematchLabel => string.IsNullOrWhiteSpace(_rematchLabel)
+            ? GameText.Get("ui.results.rematch")
+            : _rematchLabel;
         public static Action RematchAction { get; private set; }
         public static int PresentationId { get; private set; }
 
@@ -30,10 +39,10 @@ namespace Yahtzee.UI
             string rematchLabel = null)
         {
             Rows = rows != null ? new List<MatchResultRow>(rows) : new List<MatchResultRow>();
-            Headline = string.IsNullOrWhiteSpace(headline) ? "Итоги партии" : headline;
+            _headline = string.IsNullOrWhiteSpace(headline) ? null : headline;
             CanRematch = canRematch;
             RematchAction = rematch;
-            RematchLabel = string.IsNullOrWhiteSpace(rematchLabel) ? "Ещё раз" : rematchLabel;
+            _rematchLabel = string.IsNullOrWhiteSpace(rematchLabel) ? null : rematchLabel;
             PresentationId++;
             MonetizationService.TryShowInterstitialAfterMatch();
 
@@ -58,7 +67,7 @@ namespace Yahtzee.UI
 
                     rows.Add(new MatchResultRow
                     {
-                        Nickname = string.IsNullOrWhiteSpace(seat.Nickname) ? (seat.IsBot ? "Бот" : "Игрок") : seat.Nickname,
+                        Nickname = string.IsNullOrWhiteSpace(seat.Nickname) ? (seat.IsBot ? GameText.Get("ui.common.bot") : GameText.Get("ui.gameplay.player_default")) : seat.Nickname,
                         Score = seat.FinalScore,
                         MmrDelta = seat.MmrDelta,
                         IsLocal = localUserId.HasValue && seat.UserId == localUserId,
@@ -108,13 +117,11 @@ namespace Yahtzee.UI
 
             string headline;
             if (won)
-                headline = "Победа!";
+                headline = GameText.Get("ui.gameplay.victory");
             else if (isAbandoned)
-                headline = "Матч завершён";
-            else if (isForfeit)
-                headline = "Партия окончена";
+                headline = GameText.Get("ui.gameplay.match_abandoned");
             else
-                headline = "Партия окончена";
+                headline = GameText.Get("ui.gameplay.match_over");
 
             Present(rows, headline, false);
         }
@@ -124,7 +131,7 @@ namespace Yahtzee.UI
             Rows = Array.Empty<MatchResultRow>();
             RematchAction = null;
             CanRematch = false;
-            RematchLabel = "Ещё раз";
+            _rematchLabel = null;
         }
     }
 }

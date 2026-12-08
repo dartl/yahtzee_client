@@ -140,6 +140,17 @@ namespace Yahtzee.Feedback
 
         private void HandleEvent(FeedbackEvent feedback)
         {
+            // Local bot / Pass&Play / menu: never paint connection chrome under the table.
+            if (!HasActiveOnlineMatch()
+                && (feedback.Category == ApiErrorCategory.Transport
+                    || feedback.Code == ApiErrorCode.NetworkUnreachable
+                    || feedback.Code == ApiErrorCode.RequestTimeout
+                    || feedback.Code == ApiErrorCode.SocketClosed))
+            {
+                HideConnectionChrome();
+                return;
+            }
+
             switch (feedback.Severity)
             {
                 case FeedbackSeverity.Toast:
@@ -163,14 +174,21 @@ namespace Yahtzee.Feedback
         {
             if (status == ServiceUiStatus.Ok)
             {
-                HideBlock();
-                HideBanner();
+                HideConnectionChrome();
                 return;
             }
 
             if (status == ServiceUiStatus.Degraded)
             {
                 ShowBanner(string.IsNullOrEmpty(message) ? GameText.Get("service.body_degraded") : message);
+                return;
+            }
+
+            // Offline without an active online match must not cover bot / Pass&Play / Bluetooth.
+            // Main menu still locks Online buttons separately — no banner/block under the scorecard.
+            if (status == ServiceUiStatus.Offline && !HasActiveOnlineMatch())
+            {
+                HideConnectionChrome();
                 return;
             }
 
@@ -183,7 +201,34 @@ namespace Yahtzee.Feedback
 
         private void HandleConnectionLost()
         {
+            // Socket/HTTP drop while idle or in local play is not a hard failure.
+            if (!HasActiveOnlineMatch())
+            {
+                HideConnectionChrome();
+                return;
+            }
+
             PlayerFeedback.ReportCode(ApiErrorCode.SocketClosed);
+        }
+
+        /// <summary>
+        /// Call when entering bot / Pass&Play / Bluetooth so a stale Offline block
+        /// cannot sit under the GameplayScreen and show through transparent areas.
+        /// </summary>
+        public void DismissForLocalPlay()
+        {
+            HideConnectionChrome();
+        }
+
+        private void HideConnectionChrome()
+        {
+            HideBlock();
+            HideBanner();
+        }
+
+        private static bool HasActiveOnlineMatch()
+        {
+            return NetworkManager.Instance != null && NetworkManager.Instance.ActiveMatchId.HasValue;
         }
 
         private void HandleConnectionRestored()

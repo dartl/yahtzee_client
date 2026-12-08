@@ -3,6 +3,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using Yahtzee.Core;
+using Yahtzee.Localization;
 using Yahtzee.Network;
 
 namespace Yahtzee.UI
@@ -53,14 +54,23 @@ namespace Yahtzee.UI
             base.Show();
             ClearServerList();
             ApplyTransportLabels();
-            if (_bluetoothMode)
-                WriteStatus("Режим Bluetooth 1v1. Станьте видимым или найдите устройство рядом.");
-            else if (!LocalNetworkManager.IsSupported)
-                WriteStatus("Локальная сеть недоступна в веб-версии.");
-            else
-                WriteStatus("Создайте комнату или найдите устройства рядом.");
-
+            WriteStatus(IdleHint());
             RefreshStartButton();
+        }
+
+        private string IdleHint()
+        {
+            if (_bluetoothMode)
+                return GameText.Get("ui.bluetooth.mode_hint");
+
+            return GameText.Get(LocalNetworkManager.IsSupported
+                ? "ui.local_network.hint_create_or_scan"
+                : "ui.local_network.web_unavailable");
+        }
+
+        private static string WaitingWithIp(LocalNetworkManager table)
+        {
+            return GameText.Format("ui.local_network.waiting_with_ip", table.LocalAddress);
         }
 
         public override void Hide()
@@ -143,12 +153,7 @@ namespace Yahtzee.UI
             }
 
             ApplyTransportLabels();
-            if (_bluetoothMode)
-                WriteStatus("Режим Bluetooth 1v1. Станьте видимым или найдите устройство рядом.");
-            else if (LocalNetworkManager.IsSupported)
-                WriteStatus("Создайте комнату или найдите устройства рядом.");
-            else
-                WriteStatus("Локальная сеть недоступна в веб-версии.");
+            WriteStatus(IdleHint());
             RefreshStartButton();
         }
 
@@ -160,26 +165,26 @@ namespace Yahtzee.UI
                 if (LocalNetworkManager.HasInstance)
                     LocalNetworkManager.Instance.StopSession();
                 ClearServerList();
-                WriteStatus("Открываю Bluetooth...");
+                WriteStatus(GameText.Get("ui.bluetooth.opening"));
                 BluetoothNetworkManager.Instance.StartBluetoothHost();
                 return;
             }
 
             if (!LocalNetworkManager.IsSupported)
             {
-                WriteStatus("Локальная сеть недоступна в веб-версии.");
+                WriteStatus(GameText.Get("ui.local_network.web_unavailable"));
                 return;
             }
 
             PassAndPlayManager.Close();
             ClearServerList();
-            WriteStatus("Открываю комнату...");
+            WriteStatus(GameText.Get("ui.local_network.opening_room"));
             var table = LocalNetworkManager.Instance;
             table.StartLocalHost();
             if (!table.IsHost)
                 return;
 
-            WriteStatus("Ждём игроков.\nВведи мой IP: " + table.LocalAddress + "\nКогда все зайдут, нажми «Начать».");
+            WriteStatus(WaitingWithIp(table));
             RefreshStartButton();
         }
 
@@ -187,14 +192,14 @@ namespace Yahtzee.UI
         {
             if (!LocalNetworkManager.IsSupported)
             {
-                WriteStatus("Локальная сеть недоступна в веб-версии.");
+                WriteStatus(GameText.Get("ui.local_network.web_unavailable"));
                 return;
             }
 
             var address = ipInputField != null ? ipInputField.text : string.Empty;
             if (string.IsNullOrWhiteSpace(address))
             {
-                WriteStatus("Введите IP-адрес.");
+                WriteStatus(GameText.Get("ui.local_network.enter_ip"));
                 return;
             }
 
@@ -206,19 +211,19 @@ namespace Yahtzee.UI
             if (_bluetoothMode)
             {
                 ClearServerList();
-                WriteStatus("Ищу устройства Bluetooth...");
+                WriteStatus(GameText.Get("ui.bluetooth.searching"));
                 BluetoothNetworkManager.Instance.DiscoverAndConnectBluetooth();
                 return;
             }
 
             if (!LocalNetworkManager.IsSupported)
             {
-                WriteStatus("Локальная сеть недоступна в веб-версии.");
+                WriteStatus(GameText.Get("ui.local_network.web_unavailable"));
                 return;
             }
 
             ClearServerList();
-            WriteStatus("Ищу устройства...");
+            WriteStatus(GameText.Get("ui.local_network.scanning"));
             LocalNetworkManager.Instance.StartDiscovery();
         }
 
@@ -273,22 +278,23 @@ namespace Yahtzee.UI
                 return;
 
             var table = LocalNetworkManager.Instance;
+            var kind = table.StatusKind;
             if (table.IsHost && !table.InMatch && !string.IsNullOrEmpty(table.LocalAddress) &&
-                status != null && status.StartsWith("Комната открыта"))
+                kind == LocalNetworkStatusKind.RoomOpen)
             {
-                WriteStatus("Ждём игроков.\nВведи мой IP: " + table.LocalAddress + "\nКогда все зайдут, нажми «Начать».");
+                WriteStatus(WaitingWithIp(table));
                 RefreshStartButton();
                 return;
             }
 
-            if (!table.IsHost && !table.InMatch && status != null && status.StartsWith("Вы в комнате"))
+            if (!table.IsHost && !table.InMatch && kind == LocalNetworkStatusKind.InRoom)
             {
-                WriteStatus(status + "\nЖдём, пока создатель нажмёт «Начать».");
+                WriteStatus(GameText.Format("ui.local_network.waiting_host_start", status));
                 RefreshStartButton();
                 return;
             }
 
-            WriteStatus(string.IsNullOrWhiteSpace(status) ? "Ошибка связи." : status);
+            WriteStatus(string.IsNullOrWhiteSpace(status) ? GameText.Get("ui.common.link_error") : status);
             RefreshStartButton();
         }
 
@@ -302,9 +308,8 @@ namespace Yahtzee.UI
             if (!table.IsHost || table.InMatch)
                 return;
 
-            WriteStatus("В комнате " + table.PlayerCount + " из " + LocalNetworkManager.MaxPlayers +
-                        ".\nВведи мой IP: " + table.LocalAddress +
-                        "\nКогда все зайдут, нажми «Начать».");
+            WriteStatus(GameText.Format("ui.local_network.room_count_ip",
+                table.PlayerCount, LocalNetworkManager.MaxPlayers, table.LocalAddress));
         }
 
         private void OnStartMatch()
@@ -318,7 +323,7 @@ namespace Yahtzee.UI
 
             if (table.PlayerCount < 2)
             {
-                WriteStatus("Нужен ещё хотя бы один игрок.\nВведи мой IP: " + table.LocalAddress);
+                WriteStatus(GameText.Format("ui.local_network.need_one_more_ip", table.LocalAddress));
                 RefreshStartButton();
                 return;
             }
@@ -348,7 +353,7 @@ namespace Yahtzee.UI
         private void ConnectTo(string address)
         {
             PassAndPlayManager.Close();
-            WriteStatus("Подключение...");
+            WriteStatus(GameText.Get("ui.common.connecting"));
             LocalNetworkManager.Instance.ConnectToLocalHost(address);
         }
 
@@ -362,7 +367,7 @@ namespace Yahtzee.UI
             row.transform.localScale = Vector3.one;
             var label = row.GetComponentInChildren<TextMeshProUGUI>(true);
             if (label != null)
-                label.text = found.Name + "\n" + found.Address + "\nВойти";
+                label.text = GameText.Format("ui.local_network.device_row", found.Name, found.Address);
 
             var button = row.GetComponent<Button>();
             if (button == null)
@@ -402,7 +407,7 @@ namespace Yahtzee.UI
             if (!_bluetoothMode || !isActiveAndEnabled)
                 return;
 
-            WriteStatus(string.IsNullOrWhiteSpace(status) ? "Ошибка Bluetooth." : status);
+            WriteStatus(string.IsNullOrWhiteSpace(status) ? GameText.Get("ui.bluetooth.comm_error") : status);
         }
 
         private void ConnectBluetooth(string address)
@@ -410,7 +415,7 @@ namespace Yahtzee.UI
             PassAndPlayManager.Close();
             if (LocalNetworkManager.HasInstance)
                 LocalNetworkManager.Instance.StopSession();
-            WriteStatus("Подключение по Bluetooth...");
+            WriteStatus(GameText.Get("ui.bluetooth.connecting"));
             BluetoothNetworkManager.Instance.ConnectBluetooth(address);
         }
 
@@ -461,8 +466,7 @@ namespace Yahtzee.UI
 
             if (startHostButton == null)
             {
-                startHostButton = UiFactory.CreateButton(transform, "Создать комнату");
-                UiFactory.StyleAccent(startHostButton);
+                startHostButton = UiFactory.CreatePrimaryButton(transform, GameText.Get("ui.local_network.create_room"));
                 UiFactory.Place(startHostButton.GetComponent<RectTransform>(), 0.12f, 0.66f, 0.88f, 0.76f);
             }
 
@@ -471,15 +475,13 @@ namespace Yahtzee.UI
 
             if (connectManualButton == null)
             {
-                connectManualButton = UiFactory.CreateButton(transform, "Подключиться по IP");
-                UiFactory.StyleAccent(connectManualButton);
+                connectManualButton = UiFactory.CreatePrimaryButton(transform, GameText.Get("ui.local_network.connect_by_ip"));
                 UiFactory.Place(connectManualButton.GetComponent<RectTransform>(), 0.12f, 0.46f, 0.88f, 0.55f);
             }
 
             if (scanNetworkButton == null)
             {
-                scanNetworkButton = UiFactory.CreateButton(transform, "Искать устройства");
-                UiFactory.StyleGlass(scanNetworkButton);
+                scanNetworkButton = UiFactory.CreateMenuRow(transform, GameText.Get("ui.local_network.scan_devices"));
                 UiFactory.Place(scanNetworkButton.GetComponent<RectTransform>(), 0.12f, 0.35f, 0.88f, 0.44f);
             }
 
@@ -491,22 +493,19 @@ namespace Yahtzee.UI
 
             if (BluetoothNetworkManager.IsSupported && _bluetoothModeButton == null)
             {
-                _bluetoothModeButton = UiFactory.CreateButton(transform, "Режим Bluetooth 1v1");
+                _bluetoothModeButton = UiFactory.CreateMenuRow(transform, GameText.Get("ui.local_network.mode_bluetooth"));
                 UiFactory.Place(_bluetoothModeButton.GetComponent<RectTransform>(), 0.12f, 0.91f, 0.88f, 0.98f);
-                UiFactory.StyleGlass(_bluetoothModeButton);
             }
 
             if (backToMenuButton == null)
             {
-                backToMenuButton = UiFactory.CreateButton(transform, "Назад");
-                UiFactory.StyleGlass(backToMenuButton);
+                backToMenuButton = UiFactory.CreateButton(transform, GameText.Get("ui.common.back"));
                 UiFactory.Place(backToMenuButton.GetComponent<RectTransform>(), 0.22f, 0.03f, 0.78f, 0.11f);
             }
 
             if (startMatchButton == null)
             {
-                startMatchButton = UiFactory.CreateButton(transform, "Начать");
-                UiFactory.StyleAccent(startMatchButton);
+                startMatchButton = UiFactory.CreatePrimaryButton(transform, GameText.Get("ui.common.start"));
                 UiFactory.Place(startMatchButton.GetComponent<RectTransform>(), 0.12f, 0.13f, 0.88f, 0.23f);
             }
 
@@ -516,9 +515,9 @@ namespace Yahtzee.UI
 
         private void ApplyTransportLabels()
         {
-            SetButtonCaption(startHostButton, _bluetoothMode ? "Сделать видимым (Хост)" : "Создать комнату");
-            SetButtonCaption(scanNetworkButton, _bluetoothMode ? "Поиск устройств" : "Искать устройства");
-            SetButtonCaption(_bluetoothModeButton, _bluetoothMode ? "Режим Wi-Fi" : "Режим Bluetooth 1v1");
+            SetButtonCaption(startHostButton, GameText.Get(_bluetoothMode ? "ui.bluetooth.become_visible" : "ui.local_network.create_room"));
+            SetButtonCaption(scanNetworkButton, GameText.Get(_bluetoothMode ? "ui.bluetooth.search_devices" : "ui.local_network.scan_devices"));
+            SetButtonCaption(_bluetoothModeButton, GameText.Get(_bluetoothMode ? "ui.local_network.mode_wifi" : "ui.local_network.mode_bluetooth"));
             if (_bluetoothModeButton != null)
             {
                 _bluetoothModeButton.gameObject.SetActive(BluetoothNetworkManager.IsSupported);
@@ -572,7 +571,7 @@ namespace Yahtzee.UI
             text.rectTransform.offsetMin = new Vector2(16f, 6f);
             text.rectTransform.offsetMax = new Vector2(-16f, -6f);
 
-            var placeholder = UiFactory.CreateAutoLabel(fieldObject.transform, "Placeholder", "IP, например 192.168.1.5", TextAlignmentOptions.MidlineLeft);
+            var placeholder = UiFactory.CreateAutoLabel(fieldObject.transform, "Placeholder", GameText.Get("ui.local_network.ip_placeholder"), TextAlignmentOptions.MidlineLeft);
             placeholder.fontStyle = FontStyles.Italic;
             placeholder.color = new Color(0.7f, 0.7f, 0.66f, 0.75f);
             placeholder.raycastTarget = false;
@@ -619,7 +618,7 @@ namespace Yahtzee.UI
             element.minHeight = 64f;
             element.preferredHeight = 72f;
             element.flexibleWidth = 1f;
-            var label = UiFactory.CreateAutoLabel(row.transform, "Label", "Войти", TextAlignmentOptions.Center);
+            var label = UiFactory.CreateAutoLabel(row.transform, "Label", GameText.Get("ui.local_network.join_row"), TextAlignmentOptions.Center);
             label.textWrappingMode = TextWrappingModes.Normal;
             UiFactory.Stretch(label.rectTransform);
             row.SetActive(false);

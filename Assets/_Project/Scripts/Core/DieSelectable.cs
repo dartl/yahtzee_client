@@ -115,10 +115,14 @@ namespace Yahtzee.Core
             if (_body == null)
                 return;
 
-            _body.linearVelocity = Vector3.zero;
-            _body.angularVelocity = Vector3.zero;
             _body.useGravity = false;
             _body.interpolation = RigidbodyInterpolation.None;
+            if (!_body.isKinematic)
+            {
+                _body.linearVelocity = Vector3.zero;
+                _body.angularVelocity = Vector3.zero;
+            }
+
             _body.isKinematic = true;
         }
 

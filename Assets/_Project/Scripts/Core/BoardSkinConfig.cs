@@ -105,31 +105,34 @@ namespace Yahtzee.Core
 
         public void ApplyClassicCleanDefaults()
         {
+            // UX Pilot game tray: blue felt pit + wood rails
             skinId = "classic-clean";
             skinName = "Classic Clean";
             diceSlug = SkinVisuals.ClassicDice;
             tableSlug = SkinVisuals.ClassicTable;
-            floorColor = Hex(0xF8FAFC);
-            wallColor = Hex(0x334155);
-            rimColor = Hex(0x1E293B);
-            floorSmoothness = 0.08f;
-            wallSmoothness = 0.12f;
-            rimSmoothness = 0.12f;
+            floorColor = Hex(0x27409A);   // felt
+            wallColor = Hex(0x8A5A32);    // wood — matte, deliberately dull vs page white
+            rimColor = Hex(0x523016);     // wood dark
+            floorSmoothness = 0.12f;
+            wallSmoothness = 0.18f;
+            rimSmoothness = 0.08f;
             rimEmission = false;
-            tableFelt = Hex(0xE2E8F0);
-            tableRails = Hex(0x1E293B);
+            // Match Canvas PageFill #F5F3EF without bleaching the tray hole.
+            tableFelt = Color.Lerp(Hex(0xF5F3EF), Color.white, 0.25f);
+            tableRails = Hex(0x9A5F2C);
             goldCorners = false;
             diceBody = Hex(0xFAFAFA);
-            dicePips = Hex(0x1E232A);
-            dicePipAce = new Color(0.86f, 0.22f, 0.22f, 1f);
-            diceSmoothness = 0.55f;
-            redAcePip = true;
-            cameraBackground = Hex(0xE2E8F0);
-            ambientLight = new Color(0.72f, 0.76f, 0.84f, 1f);
-            keyLightColor = new Color(1f, 0.98f, 0.95f, 1f);
-            keyLightIntensity = 1.2f;
-            fillLightColor = new Color(0.85f, 0.90f, 0.98f, 1f);
-            fillLightIntensity = 0.4f;
+            dicePips = Hex(0x1F2420);
+            dicePipAce = Hex(0xF0A862);
+            diceSmoothness = 0.42f;
+            redAcePip = false;
+            cameraBackground = Hex(0xF5F3EF);
+            // Soft studio: enough ambient for wood readability, key strong enough for dice shadows.
+            ambientLight = new Color(0.58f, 0.58f, 0.57f, 1f);
+            keyLightColor = new Color(1f, 0.97f, 0.93f, 1f);
+            keyLightIntensity = 1.05f;
+            fillLightColor = new Color(0.70f, 0.76f, 0.88f, 1f);
+            fillLightIntensity = 0.30f;
             enableBloom = false;
         }
 

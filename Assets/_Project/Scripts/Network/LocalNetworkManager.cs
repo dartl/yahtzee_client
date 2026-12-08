@@ -10,10 +10,22 @@ using System.Threading;
 using Newtonsoft.Json;
 using UnityEngine;
 using Yahtzee.Core;
+using Yahtzee.Localization;
 using Yahtzee.Models;
 
 namespace Yahtzee.Network
 {
+    /// <summary>
+    /// Language-independent classification of <see cref="LocalNetworkManager.Status"/>,
+    /// so UI never has to match localized status text.
+    /// </summary>
+    public enum LocalNetworkStatusKind
+    {
+        Info = 0,
+        RoomOpen = 1,
+        InRoom = 2
+    }
+
     public sealed class LocalDiceRolled
     {
         public int Seat;
@@ -85,7 +97,8 @@ namespace Yahtzee.Network
         public int PlayerCount => 0;
         public int RollsLeft => 0;
         public bool IsLocalTurn => false;
-        public string Status { get; private set; } = "Локальная сеть недоступна в веб-версии.";
+        public string Status { get; private set; } = string.Empty;
+        public LocalNetworkStatusKind StatusKind => LocalNetworkStatusKind.Info;
         public string LocalAddress => string.Empty;
         public int[] CurrentDice => Array.Empty<int>();
         public Scorecard LocalSheet => SheetForSeat(0);
@@ -101,6 +114,7 @@ namespace Yahtzee.Network
             }
 
             _instance = this;
+            Status = GameText.Get("ui.local_network.web_unavailable");
             DontDestroyOnLoad(gameObject);
         }
 
@@ -118,24 +132,24 @@ namespace Yahtzee.Network
 
         public string NameOf(int seat)
         {
-            return "Игрок " + (seat + 1);
+            return GameText.Format("ui.common.player_n", seat + 1);
         }
 
         public void StartLocalHost()
         {
-            Status = "Локальная сеть недоступна в веб-версии.";
+            Status = GameText.Get("ui.local_network.web_unavailable");
             StatusChanged?.Invoke(Status);
         }
 
         public void ConnectToLocalHost(string targetIp)
         {
-            Status = "Локальная сеть недоступна в веб-версии.";
+            Status = GameText.Get("ui.local_network.web_unavailable");
             StatusChanged?.Invoke(Status);
         }
 
         public void StartMatch()
         {
-            Status = "Локальная сеть недоступна в веб-версии.";
+            Status = GameText.Get("ui.local_network.web_unavailable");
             StatusChanged?.Invoke(Status);
         }
 
@@ -158,7 +172,7 @@ namespace Yahtzee.Network
 
         public void StartDiscovery()
         {
-            Status = "Локальная сеть недоступна в веб-версии.";
+            Status = GameText.Get("ui.local_network.web_unavailable");
             StatusChanged?.Invoke(Status);
         }
 
@@ -239,6 +253,7 @@ namespace Yahtzee.Network
         public int RollsLeft => _rollsLeft;
         public bool IsLocalTurn => _started && _turnSeat == LocalSeat;
         public string Status { get; private set; } = string.Empty;
+        public LocalNetworkStatusKind StatusKind { get; private set; } = LocalNetworkStatusKind.Info;
         public string LocalAddress { get; private set; } = "127.0.0.1";
 
         public int[] CurrentDice
@@ -295,7 +310,7 @@ namespace Yahtzee.Network
         public string NameOf(int seat)
         {
             if (seat < 0 || seat >= _playerCount || string.IsNullOrWhiteSpace(_names[seat]))
-                return "Игрок " + (seat + 1);
+                return GameText.Format("ui.common.player_n", seat + 1);
 
             return _names[seat];
         }
@@ -304,7 +319,7 @@ namespace Yahtzee.Network
         {
             if (!IsSupported)
             {
-                SetStatus("Локальная сеть недоступна в веб-версии.");
+                SetStatus(GameText.Get("ui.local_network.web_unavailable"));
                 return;
             }
 
@@ -313,11 +328,11 @@ namespace Yahtzee.Network
             IsHost = true;
             LocalSeat = 0;
             _playerCount = 1;
-            _names[0] = DeviceName("Хост");
+            _names[0] = DeviceName(GameText.Get("ui.common.host"));
             _started = false;
             LocalAddress = FindLocalAddress();
 #if UNITY_WEBGL && !UNITY_EDITOR
-            SetStatus("Локальная сеть недоступна в веб-версии.");
+            SetStatus(GameText.Get("ui.local_network.web_unavailable"));
 #else
             try
             {
@@ -326,12 +341,12 @@ namespace Yahtzee.Network
                 _listening = true;
                 ThreadPool.QueueUserWorkItem(_ => AcceptLoop());
                 StartBeacon();
-                SetStatus("Комната открыта. Адрес: " + LocalAddress + ":" + Port);
+                SetStatus(GameText.Format("ui.local_network.room_open_addr", LocalAddress, Port), LocalNetworkStatusKind.RoomOpen);
                 RaiseJoined(0, _names[0], _playerCount);
             }
             catch (Exception exception)
             {
-                SetStatus("Не удалось открыть комнату: " + exception.Message);
+                SetStatus(GameText.Format("ui.local_network.open_failed", exception.Message));
                 CloseSockets();
             }
 #endif
@@ -341,14 +356,14 @@ namespace Yahtzee.Network
         {
             if (!IsSupported)
             {
-                SetStatus("Локальная сеть недоступна в веб-версии.");
+                SetStatus(GameText.Get("ui.local_network.web_unavailable"));
                 return;
             }
 
             var address = ParseAddress(targetIp);
             if (address == null)
             {
-                SetStatus("Введите адрес создателя комнаты.");
+                SetStatus(GameText.Get("ui.local_network.enter_host_addr"));
                 return;
             }
 
@@ -357,7 +372,7 @@ namespace Yahtzee.Network
             IsHost = false;
             _started = false;
 #if UNITY_WEBGL && !UNITY_EDITOR
-            SetStatus("Локальная сеть недоступна в веб-версии.");
+            SetStatus(GameText.Get("ui.local_network.web_unavailable"));
 #else
             ThreadPool.QueueUserWorkItem(_ => ConnectLoop(address));
 #endif
@@ -367,7 +382,7 @@ namespace Yahtzee.Network
         {
             if (!IsHost || _started || _playerCount < 2)
             {
-                SetStatus("Нужен ещё хотя бы один игрок рядом.");
+                SetStatus(GameText.Get("ui.local_network.need_one_nearby"));
                 return;
             }
 
@@ -387,7 +402,7 @@ namespace Yahtzee.Network
                 count = _playerCount,
                 players = SnapshotPlayers()
             });
-            SetStatus("Партия началась.");
+            SetStatus(GameText.Get("ui.local_network.match_started"));
             MatchStarted?.Invoke();
         }
 
@@ -450,12 +465,12 @@ namespace Yahtzee.Network
         {
             if (!IsSupported)
             {
-                SetStatus("Локальная сеть недоступна в веб-версии.");
+                SetStatus(GameText.Get("ui.local_network.web_unavailable"));
                 return;
             }
 
             var generation = ++_discoveryGeneration;
-            SetStatus("Ищу устройства...");
+            SetStatus(GameText.Get("ui.local_network.scanning"));
 #if !(UNITY_WEBGL && !UNITY_EDITOR)
             ThreadPool.QueueUserWorkItem(_ => DiscoverLoop(generation));
 #endif
@@ -501,7 +516,8 @@ namespace Yahtzee.Network
                 }
 
                 client.NoDelay = true;
-                AdoptGuest(client);
+                // Localized text must be resolved on the main thread (Resources access).
+                Post(() => AdoptGuest(client));
             }
         }
 
@@ -516,7 +532,7 @@ namespace Yahtzee.Network
             }
             catch (Exception exception)
             {
-                Post(() => SetStatus("Нет соединения с " + address + ": " + exception.Message));
+                Post(() => SetStatus(GameText.Format("ui.local_network.no_conn_to", address, exception.Message)));
             }
         }
 
@@ -525,7 +541,7 @@ namespace Yahtzee.Network
             if (_started || _playerCount >= MaxPlayers)
             {
                 client.Close();
-                SetStatus(_started ? "Партия уже идёт." : "Комната заполнена.");
+                SetStatus(GameText.Get(_started ? "ui.local_network.match_already" : "ui.local_network.room_full"));
                 return;
             }
 
@@ -534,7 +550,7 @@ namespace Yahtzee.Network
             peer.Welcomed = true;
             _peers.Add(peer);
             _playerCount++;
-            var guestName = "Игрок " + (seat + 1);
+            var guestName = GameText.Format("ui.common.player_n", seat + 1);
             _names[seat] = guestName;
             var playerCount = _playerCount;
             ThreadPool.QueueUserWorkItem(_ => ReadLoop(peer));
@@ -556,7 +572,7 @@ namespace Yahtzee.Network
             });
             Post(() =>
             {
-                SetStatus("Подключился " + _names[seat] + ". В комнате: " + playerCount);
+                SetStatus(GameText.Format("ui.local_network.joined_count", _names[seat], playerCount));
                 RaiseJoined(seat, _names[seat], playerCount);
             });
         }
@@ -573,8 +589,8 @@ namespace Yahtzee.Network
                 Seat = -1
             };
             ThreadPool.QueueUserWorkItem(_ => ReadLoop(peer));
-            Send(_serverWriter, new WireMessage { kind = "hello", name = DeviceName("Гость") });
-            SetStatus("Соединение установлено, ждём место в комнате.");
+            Send(_serverWriter, new WireMessage { kind = "hello", name = DeviceName(GameText.Get("ui.common.guest")) });
+            SetStatus(GameText.Get("ui.local_network.connected_wait_seat"));
         }
 
         private void ReadLoop(Peer peer)
@@ -602,7 +618,7 @@ namespace Yahtzee.Network
             }
             catch (Exception exception)
             {
-                Post(() => SetStatus("Связь прервана: " + exception.Message));
+                Post(() => SetStatus(GameText.Format("ui.local_network.link_lost", exception.Message)));
             }
             finally
             {
@@ -648,7 +664,7 @@ namespace Yahtzee.Network
                     LocalSeat = message.seat;
                     _playerCount = message.count > 0 ? message.count : 1;
                     ApplyRoster(message.players);
-                    SetStatus("Вы в комнате. Место " + (LocalSeat + 1) + " из " + _playerCount);
+                    SetStatus(GameText.Format("ui.local_network.in_room_seat", LocalSeat + 1, _playerCount), LocalNetworkStatusKind.InRoom);
                     RaiseJoined(LocalSeat, NameOf(LocalSeat), _playerCount);
                     break;
                 case "joined":
@@ -708,7 +724,7 @@ namespace Yahtzee.Network
 
             if (peer.Welcomed)
             {
-                SetStatus("Подключился " + _names[peer.Seat] + ". В комнате: " + _playerCount);
+                SetStatus(GameText.Format("ui.local_network.joined_count", _names[peer.Seat], _playerCount));
                 return;
             }
 
@@ -729,7 +745,7 @@ namespace Yahtzee.Network
                 count = _playerCount,
                 players = SnapshotPlayers()
             });
-            SetStatus("Подключился " + _names[peer.Seat] + ". В комнате: " + _playerCount);
+            SetStatus(GameText.Format("ui.local_network.joined_count", _names[peer.Seat], _playerCount));
             RaiseJoined(peer.Seat, _names[peer.Seat], _playerCount);
         }
 
@@ -834,7 +850,7 @@ namespace Yahtzee.Network
             });
             LocalCategorySelected?.Invoke(selected);
             if (finished)
-                SetStatus("Партия окончена.");
+                SetStatus(GameText.Get("ui.local_network.match_over"));
 
             return true;
         }
@@ -874,7 +890,7 @@ namespace Yahtzee.Network
             _rollsLeft = rollsLeft > 0 ? rollsLeft : YahtzeeConfig.Current.RollsPerTurn;
             _started = true;
             _sessionId++;
-            SetStatus("Партия началась.");
+            SetStatus(GameText.Get("ui.local_network.match_started"));
         }
 
         private void ApplyRoster(WirePlayer[] players)
@@ -967,14 +983,14 @@ namespace Yahtzee.Network
             if (!IsHost)
             {
                 _started = false;
-                SetStatus("Соединение с комнатой закрыто.");
+                SetStatus(GameText.Get("ui.local_network.room_closed"));
                 return;
             }
 
             if (peer.Seat < 0 || peer.Seat >= _playerCount)
                 return;
 
-            SetStatus(NameOf(peer.Seat) + " отключился.");
+            SetStatus(GameText.Format("ui.local_network.player_left", NameOf(peer.Seat)));
             if (_started && _turnSeat == peer.Seat)
             {
                 _dice = Array.Empty<int>();
@@ -1022,7 +1038,7 @@ namespace Yahtzee.Network
                 }
                 catch (Exception exception)
                 {
-                    SetStatus("Не удалось отправить ход: " + exception.Message);
+                    SetStatus(GameText.Format("ui.local_network.send_failed", exception.Message));
                 }
             }
         }
@@ -1054,7 +1070,7 @@ namespace Yahtzee.Network
             }
             catch (Exception exception)
             {
-                SetStatus("Комната открыта, но автопоиск недоступен: " + exception.Message);
+                SetStatus(GameText.Format("ui.local_network.open_no_autodiscover", exception.Message), LocalNetworkStatusKind.RoomOpen);
             }
         }
 
@@ -1088,7 +1104,7 @@ namespace Yahtzee.Network
                     if (!text.StartsWith("YAHTZEE?", StringComparison.Ordinal))
                         continue;
 
-                    var safeName = (_names[0] ?? "Хост").Replace("|", " ");
+                    var safeName = (_names[0] ?? GameText.Get("ui.common.host")).Replace("|", " ");
                     var payload = "YAHTZEE|" + safeName + "|" + LocalAddress + "|" + Port;
                     var response = Encoding.UTF8.GetBytes(payload);
                     beacon.Send(response, response.Length, remote);
@@ -1154,7 +1170,7 @@ namespace Yahtzee.Network
                     if (generation != _discoveryGeneration)
                         return;
 
-                    SetStatus(foundAny ? "Поиск завершён." : "Устройства не найдены.");
+                    SetStatus(GameText.Get(foundAny ? "ui.local_network.search_done" : "ui.local_network.none_found"));
                 });
             }
             catch (Exception exception)
@@ -1162,7 +1178,7 @@ namespace Yahtzee.Network
                 Post(() =>
                 {
                     if (generation == _discoveryGeneration)
-                        SetStatus("Ошибка связи: " + exception.Message);
+                        SetStatus(GameText.Format("ui.local_network.comm_error", exception.Message));
                 });
             }
             finally
@@ -1188,7 +1204,7 @@ namespace Yahtzee.Network
 
             found = new LocalHostFound
             {
-                Name = string.IsNullOrWhiteSpace(parts[1]) ? "Комната" : parts[1].Trim(),
+                Name = string.IsNullOrWhiteSpace(parts[1]) ? GameText.Get("ui.lobby.room_default") : parts[1].Trim(),
                 Address = address,
                 Port = port
             };
@@ -1278,9 +1294,10 @@ namespace Yahtzee.Network
                 action();
         }
 
-        private void SetStatus(string status)
+        private void SetStatus(string status, LocalNetworkStatusKind kind = LocalNetworkStatusKind.Info)
         {
             Status = status ?? string.Empty;
+            StatusKind = kind;
             StatusChanged?.Invoke(Status);
         }
 

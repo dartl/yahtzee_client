@@ -239,8 +239,7 @@ namespace Yahtzee.UI
 
             var label = UiFactory.CreateLabel(row.transform, "Name", caption, 22, TextAnchor.MiddleLeft);
             UiFactory.Place(label.rectTransform, 0.04f, 0.08f, 0.62f, 0.92f);
-            var button = UiFactory.CreateButton(row.transform, actionLabel);
-            UiFactory.StyleAccent(button);
+            var button = UiFactory.CreatePrimaryButton(row.transform, actionLabel);
             UiFactory.Place(button.GetComponent<RectTransform>(), 0.64f, 0.15f, 0.98f, 0.85f);
             button.onClick.AddListener(() => onClick());
             return 1;

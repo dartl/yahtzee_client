@@ -79,6 +79,8 @@ namespace Yahtzee.Core
         [Header("Стор / юридическое (development)")]
         [SerializeField] private string privacyPolicyUrl = "https://yahtzee.local/privacy.html";
         [SerializeField] private string termsOfServiceUrl = "https://yahtzee.local/terms.html";
+        [SerializeField] private string feedbackUrl = "https://yadzy.app";
+        [SerializeField] private string productionFeedbackUrl = "https://yadzy.app";
 
         [Header("Правила")]
         [SerializeField] private int diceCount = 5;
@@ -211,6 +213,18 @@ namespace Yahtzee.Core
                 return string.IsNullOrWhiteSpace(termsOfServiceUrl)
                     ? "https://yahtzee.local/terms.html"
                     : termsOfServiceUrl.Trim();
+            }
+        }
+
+        public string FeedbackUrl
+        {
+            get
+            {
+                if (UseProductionEndpoints && !string.IsNullOrWhiteSpace(productionFeedbackUrl))
+                    return productionFeedbackUrl.Trim();
+                return string.IsNullOrWhiteSpace(feedbackUrl)
+                    ? "https://yadzy.app"
+                    : feedbackUrl.Trim();
             }
         }
 

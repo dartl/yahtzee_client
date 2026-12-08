@@ -85,13 +85,13 @@ namespace Yahtzee.UI
         private void ClearInterface()
         {
             if (_listRoot != null)
-                DestroyImmediate(_listRoot);
+                UiFactory.DestroyUiObject(_listRoot);
             if (_passwordRoot != null)
-                DestroyImmediate(_passwordRoot);
+                UiFactory.DestroyUiObject(_passwordRoot);
             if (_waitingRoot != null)
-                DestroyImmediate(_waitingRoot);
+                UiFactory.DestroyUiObject(_waitingRoot);
             if (lobbyRowPrefab != null)
-                DestroyImmediate(lobbyRowPrefab);
+                UiFactory.DestroyUiObject(lobbyRowPrefab);
 
             _listRoot = null;
             _passwordRoot = null;
@@ -491,8 +491,7 @@ namespace Yahtzee.UI
             var max = match != null ? match.MaxPlayers : 0;
             var names = PlayerNames(match);
             if (_waitingLabel != null)
-                _waitingLabel.text = title + "\nИгроков: " + count.ToString(CultureInfo.InvariantCulture)
-                    + "/" + max.ToString(CultureInfo.InvariantCulture) + "\n" + names;
+                _waitingLabel.text = title + "\n" + GameText.Format("ui.lobby.players_line", count, max) + "\n" + names;
 
             var localId = NetworkManager.Instance != null && NetworkManager.Instance.CurrentUser != null
                 ? NetworkManager.Instance.CurrentUser.Id
@@ -628,7 +627,7 @@ namespace Yahtzee.UI
         private static string RoomTitle(MatchState match)
         {
             if (match.Players == null)
-                return "Лобби игрока";
+                return GameText.Get("ui.lobby.host_lobby");
 
             for (var index = 0; index < match.Players.Length; index++)
             {
@@ -636,17 +635,17 @@ namespace Yahtzee.UI
                 if (seat == null || !seat.IsHost)
                     continue;
 
-                var nickname = string.IsNullOrWhiteSpace(seat.Nickname) ? "Игрок" : seat.Nickname.Trim();
-                return "Лобби игрока " + nickname;
+                var nickname = string.IsNullOrWhiteSpace(seat.Nickname) ? GameText.Get("ui.gameplay.player_default") : seat.Nickname.Trim();
+                return GameText.Format("ui.lobby.host_lobby_named", nickname);
             }
 
-            return "Лобби игрока";
+            return GameText.Get("ui.lobby.host_lobby");
         }
 
         private static string PlayerNames(MatchState match)
         {
             if (match == null || match.Players == null || match.Players.Length == 0)
-                return "Пока никого нет.";
+                return GameText.Get("ui.lobby.nobody_yet");
 
             var names = new List<string>(match.Players.Length);
             for (var index = 0; index < match.Players.Length; index++)
@@ -655,11 +654,11 @@ namespace Yahtzee.UI
                 if (seat == null)
                     continue;
 
-                var nickname = string.IsNullOrWhiteSpace(seat.Nickname) ? "Игрок" : seat.Nickname.Trim();
-                names.Add(seat.IsHost ? nickname + " (хост)" : nickname);
+                var nickname = string.IsNullOrWhiteSpace(seat.Nickname) ? GameText.Get("ui.gameplay.player_default") : seat.Nickname.Trim();
+                names.Add(seat.IsHost ? nickname + " " + GameText.Get("ui.lobby.host_suffix") : nickname);
             }
 
-            return names.Count == 0 ? "Пока никого нет." : string.Join("\n", names);
+            return names.Count == 0 ? GameText.Get("ui.lobby.nobody_yet") : string.Join("\n", names);
         }
 
         private void BuildInterface()
@@ -669,14 +668,14 @@ namespace Yahtzee.UI
             _listRoot.transform.SetParent(transform, false);
             Stretch((RectTransform)_listRoot.transform);
 
-            var title = UiFactory.CreateLabel(_listRoot.transform, "Title", "Комнаты", 48, TextAnchor.MiddleCenter);
+            var title = UiFactory.CreateLabel(_listRoot.transform, "Title", GameText.Get("ui.lobby.list_title"), 48, TextAnchor.MiddleCenter);
             UiFactory.Place(title.rectTransform, 0.08f, 0.9f, 0.92f, 0.98f);
 
-            searchInputField = CreateTmpInput(_listRoot.transform, "Search", "Поиск по названию");
+            searchInputField = CreateTmpInput(_listRoot.transform, "Search", GameText.Get("ui.lobby.search_placeholder"));
             UiFactory.Place(searchInputField.GetComponent<RectTransform>(), 0.08f, 0.82f, 0.92f, 0.89f);
 
-            hideFullToggle = CreateToggle(_listRoot.transform, "HideFull", "Скрыть заполненные", 0.08f, 0.75f, 0.48f, 0.81f, true);
-            hidePasswordToggle = CreateToggle(_listRoot.transform, "HidePassword", "Скрыть с паролем", 0.52f, 0.75f, 0.92f, 0.81f, false);
+            hideFullToggle = CreateToggle(_listRoot.transform, "HideFull", GameText.Get("ui.lobby.hide_full"), 0.08f, 0.75f, 0.48f, 0.81f, true);
+            hidePasswordToggle = CreateToggle(_listRoot.transform, "HidePassword", GameText.Get("ui.lobby.hide_password"), 0.52f, 0.75f, 0.92f, 0.81f, false);
 
             var scroll = CreateScroll(_listRoot.transform, out var content);
             _scroll = scroll.GetComponent<ScrollRect>();
@@ -696,20 +695,17 @@ namespace Yahtzee.UI
             lobbyRowPrefab.transform.SetParent(transform, false);
             lobbyRowPrefab.SetActive(false);
 
-            _emptyLabel = UiFactory.CreateLabel(_listRoot.transform, "Empty", "Открытых комнат нет.", 24, TextAnchor.MiddleCenter);
+            _emptyLabel = UiFactory.CreateLabel(_listRoot.transform, "Empty", GameText.Get("ui.lobby.empty_list"), 24, TextAnchor.MiddleCenter);
             UiFactory.Place(_emptyLabel.rectTransform, 0.1f, 0.42f, 0.9f, 0.52f);
 
-            var refresh = UiFactory.CreateButton(_listRoot.transform, "Обновить");
-            UiFactory.StyleGlass(refresh);
+            var refresh = UiFactory.CreateButton(_listRoot.transform, GameText.Get("ui.common.refresh"));
             UiFactory.Place(refresh.GetComponent<RectTransform>(), 0.08f, 0.12f, 0.48f, 0.21f);
             refresh.onClick.AddListener(RefreshWithFilters);
 
-            createNewLobbyButton = UiFactory.CreateButton(_listRoot.transform, "Создать комнату");
-            UiFactory.StyleAccent(createNewLobbyButton);
+            createNewLobbyButton = UiFactory.CreatePrimaryButton(_listRoot.transform, GameText.Get("ui.lobby.create_room"));
             UiFactory.Place(createNewLobbyButton.GetComponent<RectTransform>(), 0.52f, 0.12f, 0.92f, 0.21f);
 
-            var back = UiFactory.CreateButton(_listRoot.transform, "Назад");
-            UiFactory.StyleGlass(back);
+            var back = UiFactory.CreateButton(_listRoot.transform, GameText.Get("ui.common.back"));
             UiFactory.Place(back.GetComponent<RectTransform>(), 0.08f, 0.02f, 0.92f, 0.1f);
             back.onClick.AddListener(ReturnToMenu);
 
@@ -731,10 +727,10 @@ namespace Yahtzee.UI
             card.GetComponent<Image>().color = new Color(0.1f, 0.16f, 0.13f, 0.98f);
             UiFactory.Place(card.GetComponent<RectTransform>(), 0.12f, 0.32f, 0.88f, 0.7f);
 
-            var caption = UiFactory.CreateLabel(card.transform, "Caption", "Пароль комнаты", 32, TextAnchor.MiddleCenter);
+            var caption = UiFactory.CreateLabel(card.transform, "Caption", GameText.Get("ui.lobby.password_caption"), 32, TextAnchor.MiddleCenter);
             UiFactory.Place(caption.rectTransform, 0.08f, 0.72f, 0.92f, 0.92f);
 
-            roomPasswordInputField = CreateTmpInput(card.transform, "RoomPassword", "Пароль");
+            roomPasswordInputField = CreateTmpInput(card.transform, "RoomPassword", GameText.Get("ui.common.password"));
             roomPasswordInputField.contentType = TMP_InputField.ContentType.Password;
             UiFactory.Place(roomPasswordInputField.GetComponent<RectTransform>(), 0.1f, 0.48f, 0.9f, 0.68f);
 
@@ -742,12 +738,10 @@ namespace Yahtzee.UI
             _passwordError.color = new Color(0.95f, 0.28f, 0.24f, 1f);
             UiFactory.Place(_passwordError.rectTransform, 0.08f, 0.32f, 0.92f, 0.46f);
 
-            _confirmPasswordButton = UiFactory.CreateButton(card.transform, "Подтвердить");
-            UiFactory.StyleAccent(_confirmPasswordButton);
+            _confirmPasswordButton = UiFactory.CreatePrimaryButton(card.transform, GameText.Get("ui.common.confirm"));
             UiFactory.Place(_confirmPasswordButton.GetComponent<RectTransform>(), 0.1f, 0.08f, 0.48f, 0.26f);
 
-            var cancel = UiFactory.CreateButton(card.transform, "Отмена");
-            UiFactory.StyleGlass(cancel);
+            var cancel = UiFactory.CreateButton(card.transform, GameText.Get("ui.common.cancel"));
             UiFactory.Place(cancel.GetComponent<RectTransform>(), 0.52f, 0.08f, 0.9f, 0.26f);
             cancel.onClick.AddListener(ClosePassword);
             _passwordRoot.SetActive(false);
@@ -760,19 +754,17 @@ namespace Yahtzee.UI
             _waitingRoot.transform.SetParent(transform, false);
             Stretch((RectTransform)_waitingRoot.transform);
 
-            var caption = UiFactory.CreateLabel(_waitingRoot.transform, "WaitingTitle", "Ожидание игроков", 40, TextAnchor.MiddleCenter);
+            var caption = UiFactory.CreateLabel(_waitingRoot.transform, "WaitingTitle", GameText.Get("ui.lobby.waiting_title"), 40, TextAnchor.MiddleCenter);
             UiFactory.Place(caption.rectTransform, 0.08f, 0.84f, 0.92f, 0.94f);
 
             _waitingLabel = UiFactory.CreateLabel(_waitingRoot.transform, "WaitingBody", string.Empty, 28, TextAnchor.UpperCenter);
             UiFactory.Place(_waitingLabel.rectTransform, 0.1f, 0.36f, 0.9f, 0.8f);
 
-            _startButton = UiFactory.CreateButton(_waitingRoot.transform, "Начать");
-            UiFactory.StyleAccent(_startButton);
+            _startButton = UiFactory.CreatePrimaryButton(_waitingRoot.transform, GameText.Get("ui.common.start"));
             UiFactory.Place(_startButton.GetComponent<RectTransform>(), 0.18f, 0.2f, 0.82f, 0.3f);
             _startButton.onClick.AddListener(StartWaitingMatch);
 
-            var leave = UiFactory.CreateButton(_waitingRoot.transform, "Выйти из комнаты");
-            UiFactory.StyleDestructive(leave);
+            var leave = UiFactory.CreateDestructiveButton(_waitingRoot.transform, GameText.Get("ui.lobby.leave_room"));
             UiFactory.Place(leave.GetComponent<RectTransform>(), 0.18f, 0.08f, 0.82f, 0.17f);
             leave.onClick.AddListener(LeaveWaitingMatch);
             _waitingRoot.SetActive(false);
@@ -787,7 +779,7 @@ namespace Yahtzee.UI
             element.minHeight = 92f;
             element.preferredHeight = 92f;
 
-            var name = UiFactory.CreateLabel(row.transform, "RoomName", "Комната", 26, TextAnchor.MiddleLeft);
+            var name = UiFactory.CreateLabel(row.transform, "RoomName", GameText.Get("ui.lobby.room_default"), 26, TextAnchor.MiddleLeft);
             UiFactory.Place(name.rectTransform, 0.04f, 0.46f, 0.62f, 0.92f);
             var occupancy = UiFactory.CreateLabel(row.transform, "Occupancy", "0/4", 24, TextAnchor.MiddleLeft);
             UiFactory.Place(occupancy.rectTransform, 0.04f, 0.08f, 0.28f, 0.46f);
@@ -797,11 +789,10 @@ namespace Yahtzee.UI
             lockIcon.transform.SetParent(row.transform, false);
             lockIcon.GetComponent<Image>().color = new Color(0.95f, 0.78f, 0.28f, 1f);
             UiFactory.Place(lockIcon.GetComponent<RectTransform>(), 0.3f, 0.18f, 0.4f, 0.42f);
-            var lockCaption = UiFactory.CreateLabel(lockIcon.transform, "Caption", "пароль", 16, TextAnchor.MiddleCenter);
+            var lockCaption = UiFactory.CreateLabel(lockIcon.transform, "Caption", GameText.Get("ui.lobby.password_badge"), 16, TextAnchor.MiddleCenter);
             Stretch(lockCaption.rectTransform);
 
-            var join = UiFactory.CreateButton(row.transform, "Войти");
-            UiFactory.StyleAccent(join);
+            var join = UiFactory.CreatePrimaryButton(row.transform, GameText.Get("ui.common.join"));
             UiFactory.Place(join.GetComponent<RectTransform>(), 0.68f, 0.18f, 0.96f, 0.82f);
 
             var view = row.GetComponent<LobbyRoomRow>();

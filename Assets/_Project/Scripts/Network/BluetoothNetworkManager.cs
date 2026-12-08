@@ -14,6 +14,7 @@ using UnityEngine;
 #endif
 using Newtonsoft.Json;
 using Yahtzee.Core;
+using Yahtzee.Localization;
 using Yahtzee.Models;
 
 namespace Yahtzee.Network
@@ -108,7 +109,7 @@ namespace Yahtzee.Network
         public int PlayerCount { get; private set; }
         public int RollsLeft { get; private set; }
         public bool IsLocalTurn => InMatch && LocalSeat == TurnSeat;
-        public string Status { get; private set; } = "Bluetooth не запущен.";
+        public string Status { get; private set; } = string.Empty;
         public int[] CurrentDice => _dice ?? Array.Empty<int>();
         public Scorecard LocalSheet => SheetForSeat(LocalSeat);
 
@@ -121,6 +122,7 @@ namespace Yahtzee.Network
             }
 
             _instance = this;
+            Status = GameText.Get("ui.bluetooth.not_started");
             DontDestroyOnLoad(gameObject);
         }
 
@@ -158,7 +160,7 @@ namespace Yahtzee.Network
         public string NameOf(int seat)
         {
             if (seat < 0 || seat >= _names.Length || string.IsNullOrWhiteSpace(_names[seat]))
-                return "Игрок " + (seat + 1);
+                return GameText.Format("ui.common.player_n", seat + 1);
 
             return _names[seat];
         }
@@ -167,7 +169,7 @@ namespace Yahtzee.Network
         {
             if (!IsSupported)
             {
-                SetStatus("Bluetooth недоступен в веб-версии.");
+                SetStatus(GameText.Get("ui.bluetooth.web_unavailable"));
                 return;
             }
 
@@ -179,7 +181,7 @@ namespace Yahtzee.Network
             _names[0] = DeviceLabel();
             _sheets[0].Reset();
             _sheets[1].Reset();
-            SetStatus("Включаю видимость Bluetooth...");
+            SetStatus(GameText.Get("ui.bluetooth.enabling_visibility"));
 #if UNITY_ANDROID && !UNITY_EDITOR
             BeginAndroidHost();
 #elif !(UNITY_WEBGL && !UNITY_EDITOR)
@@ -191,18 +193,18 @@ namespace Yahtzee.Network
         {
             if (!IsSupported)
             {
-                SetStatus("Bluetooth недоступен в веб-версии.");
+                SetStatus(GameText.Get("ui.bluetooth.web_unavailable"));
                 return;
             }
 
             if (IsHost && IsConnected)
             {
-                SetStatus("Это устройство уже ждёт соперника.");
+                SetStatus(GameText.Get("ui.bluetooth.already_waiting"));
                 return;
             }
 
             _alive = true;
-            SetStatus("Ищу устройства Bluetooth...");
+            SetStatus(GameText.Get("ui.bluetooth.searching"));
 #if UNITY_ANDROID && !UNITY_EDITOR
             BeginAndroidDiscovery();
 #elif !(UNITY_WEBGL && !UNITY_EDITOR)
@@ -217,7 +219,7 @@ namespace Yahtzee.Network
 
             if (IsConnected)
             {
-                SetStatus("Соединение уже установлено.");
+                SetStatus(GameText.Get("ui.bluetooth.already_connected"));
                 return;
             }
 
@@ -227,7 +229,7 @@ namespace Yahtzee.Network
             LocalSeat = 1;
             PlayerCount = 1;
             _names[1] = DeviceLabel();
-            SetStatus("Подключение к " + address + "...");
+            SetStatus(GameText.Format("ui.bluetooth.connecting_to", address));
 #if UNITY_ANDROID && !UNITY_EDITOR
             BeginAndroidConnect(address.Trim());
 #elif !(UNITY_WEBGL && !UNITY_EDITOR)
@@ -314,9 +316,9 @@ namespace Yahtzee.Network
             IsConnected = true;
             _sessionId++;
             if (string.IsNullOrWhiteSpace(_names[0]))
-                _names[0] = "Хост";
+                _names[0] = GameText.Get("ui.common.host");
             if (string.IsNullOrWhiteSpace(_names[1]))
-                _names[1] = "Гость";
+                _names[1] = GameText.Get("ui.common.guest");
 
             Send(new Packet
             {
@@ -326,7 +328,7 @@ namespace Yahtzee.Network
                 next = TurnSeat,
                 rollsLeft = RollsLeft
             });
-            SetStatus("Партия началась.");
+            SetStatus(GameText.Get("ui.bluetooth.match_started"));
             MatchStarted?.Invoke();
         }
 
@@ -409,7 +411,7 @@ namespace Yahtzee.Network
             });
             CategorySelected?.Invoke(selected);
             if (finished)
-                SetStatus("Партия окончена.");
+                SetStatus(GameText.Get("ui.bluetooth.match_over"));
             return true;
         }
 
@@ -456,11 +458,11 @@ namespace Yahtzee.Network
                 switch (packet.kind)
                 {
                     case "hello":
-                        _names[1] = string.IsNullOrWhiteSpace(packet.name) ? "Гость" : packet.name.Trim();
+                        _names[1] = string.IsNullOrWhiteSpace(packet.name) ? GameText.Get("ui.common.guest") : packet.name.Trim();
                         PlayerCount = 2;
                         IsConnected = true;
                         Send(new Packet { kind = "welcome", seat = 1, name = _names[0], next = 1 });
-                        SetStatus("Подключился " + _names[1] + ".");
+                        SetStatus(GameText.Format("ui.bluetooth.joined", _names[1]));
                         Connected?.Invoke();
                         OpenMatch();
                         break;
@@ -487,7 +489,7 @@ namespace Yahtzee.Network
                     if (!string.IsNullOrWhiteSpace(packet.name))
                         _names[0] = packet.name.Trim();
                     IsConnected = true;
-                    SetStatus("Сопряжение установлено.");
+                    SetStatus(GameText.Get("ui.bluetooth.paired"));
                     Connected?.Invoke();
                     break;
                 case "start":
@@ -500,7 +502,7 @@ namespace Yahtzee.Network
                     InMatch = true;
                     PlayerCount = 2;
                     _sessionId++;
-                    SetStatus("Партия началась.");
+                    SetStatus(GameText.Get("ui.bluetooth.match_started"));
                     MatchStarted?.Invoke();
                     break;
                 case "BluetoothDiceRolled":
@@ -628,7 +630,7 @@ namespace Yahtzee.Network
             }
             catch (Exception exception)
             {
-                SetStatus("Не удалось открыть видимость: " + exception.Message);
+                SetStatus(GameText.Format("ui.bluetooth.visibility_failed", exception.Message));
                 return;
             }
 
@@ -647,11 +649,11 @@ namespace Yahtzee.Network
                 RegisterDiscovery();
                 ListBonded();
                 _adapter.Call<bool>("startDiscovery");
-                SetStatus("Сканирование Bluetooth. Выберите имя устройства.");
+                SetStatus(GameText.Get("ui.bluetooth.scan_prompt"));
             }
             catch (Exception exception)
             {
-                SetStatus("Поиск не запустился: " + exception.Message);
+                SetStatus(GameText.Format("ui.bluetooth.scan_failed", exception.Message));
             }
         }
 
@@ -676,7 +678,7 @@ namespace Yahtzee.Network
                 _adapter = ReadAdapter(_activity);
                 if (_adapter == null)
                 {
-                    SetStatus("На устройстве нет Bluetooth.");
+                    SetStatus(GameText.Get("ui.bluetooth.no_adapter"));
                     return false;
                 }
 
@@ -686,7 +688,7 @@ namespace Yahtzee.Network
                 if (!_adapter.Call<bool>("isEnabled"))
                 {
                     AskEnable();
-                    SetStatus("Включите Bluetooth и повторите.");
+                    SetStatus(GameText.Get("ui.bluetooth.enable_bluetooth"));
                     return false;
                 }
 
@@ -694,7 +696,7 @@ namespace Yahtzee.Network
             }
             catch (Exception exception)
             {
-                SetStatus("Bluetooth недоступен: " + exception.Message);
+                SetStatus(GameText.Format("ui.bluetooth.unavailable", exception.Message));
                 return false;
             }
         }
@@ -738,7 +740,7 @@ namespace Yahtzee.Network
                     return true;
 
                 UnityEngine.Android.Permission.RequestUserPermission(location);
-                SetStatus("Разрешите геолокацию для поиска Bluetooth и повторите.");
+                SetStatus(GameText.Get("ui.bluetooth.permission_location"));
                 return false;
             }
 
@@ -761,7 +763,7 @@ namespace Yahtzee.Network
                 return true;
 
             UnityEngine.Android.Permission.RequestUserPermissions(needed.ToArray());
-            SetStatus("Разрешите Bluetooth в системном окне и повторите.");
+            SetStatus(GameText.Get("ui.bluetooth.permission_bluetooth"));
             return false;
         }
 
@@ -779,7 +781,7 @@ namespace Yahtzee.Network
                 _activity.Call("startActivity", intent);
             }
 
-            SetStatus("Подтвердите видимость. Устройство ждёт соперника.");
+            SetStatus(GameText.Get("ui.bluetooth.confirm_visibility"));
         }
 
         private void AcceptLoop()
@@ -814,7 +816,7 @@ namespace Yahtzee.Network
             catch (Exception exception)
             {
                 if (_alive)
-                    Post(() => SetStatus("Ожидание прервано: " + exception.Message));
+                    Post(() => SetStatus(GameText.Format("ui.bluetooth.wait_aborted", exception.Message)));
             }
         }
 
@@ -845,13 +847,13 @@ namespace Yahtzee.Network
                 {
                     AttachStreams(socket, input, output);
                     Send(new Packet { kind = "hello", name = DeviceLabel() });
-                    SetStatus("Канал открыт, ждём партию.");
+                    SetStatus(GameText.Get("ui.bluetooth.channel_open"));
                 });
                 ReadAndroid(input);
             }
             catch (Exception exception)
             {
-                Post(() => SetStatus("Не удалось подключиться: " + exception.Message));
+                Post(() => SetStatus(GameText.Format("ui.bluetooth.connect_failed", exception.Message)));
             }
         }
 
@@ -895,7 +897,7 @@ namespace Yahtzee.Network
             catch (Exception exception)
             {
                 if (_alive)
-                    Post(() => SetStatus("Связь прервана: " + exception.Message));
+                    Post(() => SetStatus(GameText.Format("ui.bluetooth.link_lost", exception.Message)));
             }
         }
 
@@ -1032,7 +1034,7 @@ namespace Yahtzee.Network
             }
             catch (Exception exception)
             {
-                Post(() => SetStatus("Не удалось отправить ход: " + exception.Message));
+                Post(() => SetStatus(GameText.Format("ui.bluetooth.send_failed", exception.Message)));
             }
         }
 
@@ -1054,7 +1056,7 @@ namespace Yahtzee.Network
                 var action = intent.Call<string>("getAction");
                 if (action == "android.bluetooth.adapter.action.DISCOVERY_FINISHED")
                 {
-                    _owner.Post(() => _owner.SetStatus("Поиск завершён. Выберите устройство из списка."));
+                    _owner.Post(() => _owner.SetStatus(GameText.Get("ui.bluetooth.scan_done_pick")));
                     return;
                 }
 
@@ -1096,11 +1098,11 @@ namespace Yahtzee.Network
                     Name = "YatzyBluetoothEmulatedAccept"
                 };
                 _acceptThread.Start();
-                SetStatus("Эмуляция Bluetooth. Порт " + EmulatedPort + ". Устройство видно в поиске.");
+                SetStatus(GameText.Format("ui.bluetooth.emulation", EmulatedPort));
             }
             catch (Exception exception)
             {
-                SetStatus("Не удалось открыть локальный порт: " + exception.Message);
+                SetStatus(GameText.Format("ui.bluetooth.port_open_failed", exception.Message));
             }
         }
 
@@ -1116,11 +1118,11 @@ namespace Yahtzee.Network
                     Name = "YatzyBluetoothEmulatedScan"
                 };
                 _scanThread.Start();
-                SetStatus("Ищу устройства на локальном порту...");
+                SetStatus(GameText.Get("ui.bluetooth.scanning_local"));
             }
             catch (Exception exception)
             {
-                SetStatus("Поиск недоступен: " + exception.Message);
+                SetStatus(GameText.Format("ui.bluetooth.search_unavailable", exception.Message));
             }
         }
 
@@ -1158,13 +1160,13 @@ namespace Yahtzee.Network
                 Post(() =>
                 {
                     AdoptLink(client);
-                    SetStatus("Соперник подключился по локальному порту.");
+                    SetStatus(GameText.Get("ui.bluetooth.peer_joined_local"));
                 });
             }
             catch (Exception exception)
             {
                 if (_alive)
-                    Post(() => SetStatus("Ожидание прервано: " + exception.Message));
+                    Post(() => SetStatus(GameText.Format("ui.bluetooth.wait_aborted", exception.Message)));
             }
         }
 
@@ -1179,12 +1181,12 @@ namespace Yahtzee.Network
                 {
                     AdoptLink(client);
                     Send(new Packet { kind = "hello", name = DeviceLabel() });
-                    SetStatus("Канал открыт, ждём партию.");
+                    SetStatus(GameText.Get("ui.bluetooth.channel_open"));
                 });
             }
             catch (Exception exception)
             {
-                Post(() => SetStatus("Не удалось подключиться: " + exception.Message));
+                Post(() => SetStatus(GameText.Format("ui.bluetooth.connect_failed", exception.Message)));
             }
         }
 
@@ -1234,7 +1236,7 @@ namespace Yahtzee.Network
             catch (Exception exception)
             {
                 if (_alive)
-                    Post(() => SetStatus("Связь прервана: " + exception.Message));
+                    Post(() => SetStatus(GameText.Format("ui.bluetooth.link_lost", exception.Message)));
             }
         }
 
@@ -1297,7 +1299,7 @@ namespace Yahtzee.Network
             catch (Exception)
             {
                 if (_alive)
-                    Post(() => SetStatus("Поиск завершён."));
+                    Post(() => SetStatus(GameText.Get("ui.bluetooth.search_done")));
             }
         }
 
@@ -1350,7 +1352,7 @@ namespace Yahtzee.Network
             }
             catch (Exception exception)
             {
-                Post(() => SetStatus("Не удалось отправить ход: " + exception.Message));
+                Post(() => SetStatus(GameText.Format("ui.bluetooth.send_failed", exception.Message)));
             }
         }
 #endif

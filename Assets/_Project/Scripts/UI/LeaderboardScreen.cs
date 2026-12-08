@@ -88,20 +88,18 @@ namespace Yahtzee.UI
             root.transform.SetParent(transform, false);
             UiFactory.Stretch(root.GetComponent<RectTransform>());
 
-            var title = UiFactory.CreateLabel(root.transform, "Title", "Лидеры", 48, TextAnchor.MiddleCenter);
+            var title = UiFactory.CreateLabel(root.transform, "Title", GameText.Get("ui.mode_hub.leaders"), 48, TextAnchor.MiddleCenter);
             UiFactory.Place(title.rectTransform, 0.08f, 0.92f, 0.92f, 0.985f);
 
-            tabMmrButton = UiFactory.CreateButton(root.transform, "Рейтинг");
-            UiFactory.StyleAccent(tabMmrButton);
+            tabMmrButton = UiFactory.CreatePrimaryButton(root.transform, GameText.Get("ui.menu.rating"));
             UiFactory.Place(tabMmrButton.GetComponent<RectTransform>(), 0.08f, 0.835f, 0.48f, 0.91f);
-            tabTournamentButton = UiFactory.CreateButton(root.transform, "Турнир");
-            UiFactory.StyleGlass(tabTournamentButton);
+            tabTournamentButton = UiFactory.CreateButton(root.transform, GameText.Get("ui.mode_hub.tournament_title"));
             UiFactory.Place(tabTournamentButton.GetComponent<RectTransform>(), 0.52f, 0.835f, 0.92f, 0.91f);
 
             dailyMatchesLimitText = UiFactory.CreateAutoLabel(
                 root.transform,
                 "DailyLimit",
-                "Матчи турнира на сегодня: 3/3",
+                GameText.Format("ui.leaderboard.daily_limit", 3, 3),
                 TextAlignmentOptions.Center);
             UiFactory.Place(dailyMatchesLimitText.rectTransform, 0.08f, 0.775f, 0.92f, 0.83f);
             dailyMatchesLimitText.gameObject.SetActive(false);
@@ -125,7 +123,7 @@ namespace Yahtzee.UI
             entryRowPrefab.transform.SetParent(transform, false);
             entryRowPrefab.SetActive(false);
 
-            _statusLabel = UiFactory.CreateLabel(root.transform, "Status", "Загрузка...", 28, TextAnchor.MiddleCenter);
+            _statusLabel = UiFactory.CreateLabel(root.transform, "Status", GameText.Get("ui.common.loading"), 28, TextAnchor.MiddleCenter);
             UiFactory.Place(_statusLabel.rectTransform, 0.1f, 0.42f, 0.9f, 0.54f);
             _statusLabel.raycastTarget = false;
 
@@ -136,12 +134,12 @@ namespace Yahtzee.UI
             UiFactory.Place(myStatsPanel.GetComponent<RectTransform>(), 0.06f, 0.115f, 0.94f, 0.21f);
             myRankText = UiFactory.CreateAutoLabel(myStatsPanel.transform, "myRankText", "—", TextAlignmentOptions.Center);
             UiFactory.Place(myRankText.rectTransform, 0.01f, 0.1f, 0.16f, 0.9f);
-            myNicknameText = UiFactory.CreateAutoLabel(myStatsPanel.transform, "myNicknameText", "Вы", TextAlignmentOptions.MidlineLeft);
+            myNicknameText = UiFactory.CreateAutoLabel(myStatsPanel.transform, "myNicknameText", GameText.Get("ui.common.you"), TextAlignmentOptions.MidlineLeft);
             UiFactory.Place(myNicknameText.rectTransform, 0.16f, 0.1f, 0.7f, 0.9f);
             myValueText = UiFactory.CreateAutoLabel(myStatsPanel.transform, "myValueText", "—", TextAlignmentOptions.MidlineRight);
             UiFactory.Place(myValueText.rectTransform, 0.7f, 0.1f, 0.98f, 0.9f);
 
-            backToMenuButton = UiFactory.CreateButton(root.transform, "Назад");
+            backToMenuButton = UiFactory.CreateButton(root.transform, GameText.Get("ui.common.back"));
             UiFactory.StyleGlass(backToMenuButton);
             UiFactory.Place(backToMenuButton.GetComponent<RectTransform>(), 0.22f, 0.02f, 0.78f, 0.1f);
 
@@ -156,14 +154,14 @@ namespace Yahtzee.UI
             _showingMmr = isMmr;
             ApplyTabColors();
             ReleaseRows();
-            SetStatus("Загрузка...");
+            SetStatus(GameText.Get("ui.common.loading"));
             if (dailyMatchesLimitText != null)
                 dailyMatchesLimitText.gameObject.SetActive(!isMmr);
 
             if (NetworkManager.Instance == null)
             {
                 if (request == _requestId)
-                    SetStatus("Нет подключения к серверу.");
+                    SetStatus(GameText.Get("ui.leaderboard.no_server"));
                 return;
             }
 
@@ -202,7 +200,7 @@ namespace Yahtzee.UI
             if (entriesContainer is RectTransform content)
                 LayoutRebuilder.ForceRebuildLayoutImmediate(content);
 
-            SetStatus(count == 0 ? "В таблице пока нет игроков." : null);
+            SetStatus(count == 0 ? GameText.Get("ui.leaderboard.no_players") : null);
             PaintSelf(board != null ? board.Meta : null, isMmr);
             PaintDailyLimit(board != null ? board.Meta : null, isMmr);
         }
@@ -235,10 +233,10 @@ namespace Yahtzee.UI
 
             var left = Mathf.Max(0, meta.DailyMatchesLeft);
             var total = Mathf.Max(left, left + Mathf.Max(0, meta.DailyMatchesPlayed));
-            dailyMatchesLimitText.text = "Матчи турнира на сегодня: "
-                + left.ToString(CultureInfo.InvariantCulture)
-                + "/"
-                + total.ToString(CultureInfo.InvariantCulture);
+            dailyMatchesLimitText.text = GameText.Format(
+                "ui.leaderboard.daily_limit",
+                left.ToString(CultureInfo.InvariantCulture),
+                total.ToString(CultureInfo.InvariantCulture));
         }
 
         private void FillRow(GameObject row, LeaderboardEntryDto entry, bool isMmr)
@@ -381,7 +379,7 @@ namespace Yahtzee.UI
             UiFactory.Place(rank.rectTransform, 0.01f, 0.08f, 0.14f, 0.92f);
             var country = UiFactory.CreateAutoLabel(row.transform, "countryText", "[--]", TextAlignmentOptions.Center);
             UiFactory.Place(country.rectTransform, 0.14f, 0.08f, 0.3f, 0.92f);
-            var nickname = UiFactory.CreateAutoLabel(row.transform, "nicknameText", "Игрок", TextAlignmentOptions.MidlineLeft);
+            var nickname = UiFactory.CreateAutoLabel(row.transform, "nicknameText", GameText.Get("ui.gameplay.player_default"), TextAlignmentOptions.MidlineLeft);
             UiFactory.Place(nickname.rectTransform, 0.3f, 0.08f, 0.72f, 0.92f);
             var value = UiFactory.CreateAutoLabel(row.transform, "valueText", "0", TextAlignmentOptions.MidlineRight);
             UiFactory.Place(value.rectTransform, 0.72f, 0.08f, 0.99f, 0.92f);
@@ -437,7 +435,7 @@ namespace Yahtzee.UI
 
         private static string FormatNickname(string nickname)
         {
-            return string.IsNullOrWhiteSpace(nickname) ? "Игрок" : nickname.Trim();
+            return string.IsNullOrWhiteSpace(nickname) ? GameText.Get("ui.gameplay.player_default") : nickname.Trim();
         }
 
         private static string SelfNickname(string nickname)
@@ -449,7 +447,7 @@ namespace Yahtzee.UI
                 && !string.IsNullOrWhiteSpace(NetworkManager.Instance.CurrentUser.Nickname))
                 return NetworkManager.Instance.CurrentUser.Nickname;
 
-            return "Вы";
+            return GameText.Get("ui.common.you");
         }
 
         private static string FormatCountry(string code)

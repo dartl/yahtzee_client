@@ -1,0 +1,15 @@
+# DiceTray materials
+newmtl TrayWall
+Kd 0.913099 0.791298 0.651406
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+d 1
+illum 1
+
+newmtl TrayFloor
+Kd 0.791298 0.603827 0.445201
+Ka 0 0 0
+Ks 0.05 0.05 0.05
+d 1
+illum 1
+

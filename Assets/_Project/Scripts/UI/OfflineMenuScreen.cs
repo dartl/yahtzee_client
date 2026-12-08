@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Yahtzee.Audio;
 using Yahtzee.Core;
+using Yahtzee.Localization;
 using Yahtzee.Network;
 
 namespace Yahtzee.UI
@@ -11,8 +12,27 @@ namespace Yahtzee.UI
         public override ScreenType Type => ScreenType.OfflineMenu;
 
         private bool _built;
-        private bool _layoutLandscape = true;
+        private bool _rebuildQueued;
+        private bool _rebuildGuard;
         private GameObject _passPanel;
+
+        private void OnEnable()
+        {
+            GameLocale.OnChanged += HandleLocaleChanged;
+        }
+
+        private void OnDisable()
+        {
+            GameLocale.OnChanged -= HandleLocaleChanged;
+        }
+
+        private void HandleLocaleChanged()
+        {
+            _built = false;
+            _passPanel = null;
+            if (isActiveAndEnabled)
+                _rebuildQueued = true;
+        }
 
         public override void Show()
         {
@@ -22,65 +42,120 @@ namespace Yahtzee.UI
             UiFactory.ApplyOpaqueMenuBackground(rect);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
-            var landscape = Screen.width > Screen.height;
-            if (!_built || landscape != _layoutLandscape || rect.rect.width < 80f)
-            {
-                Rebuild();
-                _built = true;
-                _layoutLandscape = landscape;
-            }
+            if (!_built)
+                _rebuildQueued = true;
 
             if (_passPanel != null)
-                _passPanel.SetActive(false);
+                HidePassPanel(_passPanel);
 
             UiMotion.PopIn(transform);
         }
 
-        private void OnRectTransformDimensionsChange()
+        private void LateUpdate()
         {
-            if (!isActiveAndEnabled || !_built)
+            if (!_rebuildQueued)
                 return;
 
-            var landscape = Screen.width > Screen.height;
-            if (landscape == _layoutLandscape)
+            _rebuildQueued = false;
+            if (!isActiveAndEnabled || _built)
                 return;
 
-            var passOpen = _passPanel != null && _passPanel.activeSelf;
             Rebuild();
-            _layoutLandscape = landscape;
-            if (passOpen && _passPanel != null)
-                _passPanel.SetActive(true);
+            _built = true;
         }
 
         private void Rebuild()
         {
-            UiFactory.ClearContent(transform);
-            UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
-            Build();
+            if (_rebuildGuard)
+                return;
+
+            _rebuildGuard = true;
+            try
+            {
+                Build();
+            }
+            finally
+            {
+                _rebuildGuard = false;
+            }
         }
 
         private void Build()
         {
-            var content = UiFactory.BeginScrollForm(transform, out var scroll);
+            var shell = ModeHubFactory.Begin(
+                transform,
+                GameText.Get("ui.mode_hub.offline_title"),
+                GameText.Get("ui.mode_hub.offline_subtitle"),
+                ModeHubFactory.PageBgOffline,
+                OpenTutorial,
+                ReturnToMenu);
 
-            UiFactory.AddMenuTitle(content, "Офлайн", "Бот, обучение, один телефон или локальная сеть");
+            Wire(ModeHubFactory.AddPrimaryCard(shell.Content, new ModeHubFactory.ModeCardSpec
+            {
+                Title = GameText.Get("ui.mode_hub.bot_title"),
+                Description = GameText.Get("ui.mode_hub.bot_desc"),
+                IconKey = ModeHubIcons.Bot,
+                Primary = true,
+                IconBadgeBg = ModeHubFactory.PrimaryIconBadge,
+                IconWidth = ModeHubIcons.PrimaryIconBox,
+                IconHeight = ModeHubIcons.PrimaryIconBox,
+                TitleTracking = 0.1758f,
+                DescTracking = 0.0137f
+            }), OpenBot);
 
-            Wire(UiFactory.AddMenuAction(content, "Обучение (как играть?)", true), OpenTutorial);
-            Wire(UiFactory.AddMenuAction(content, "Игра с ботом", false), OpenBot);
-            Wire(UiFactory.AddMenuAction(content, "На одном телефоне", false), OpenPassPanel);
-            Wire(UiFactory.AddMenuAction(content, "По локальной сети (Wi-Fi)", false), () => OpenTable(false));
+            var stack = ModeHubFactory.BeginCardStack(shell.Content);
+
+            Wire(ModeHubFactory.AddSecondaryCard(stack, new ModeHubFactory.ModeCardSpec
+            {
+                Title = GameText.Get("ui.mode_hub.pass_title"),
+                Description = GameText.Get("ui.mode_hub.pass_desc"),
+                IconKey = ModeHubIcons.PassAndPlay,
+                IconBadgeBg = ModeHubFactory.IconBlue,
+                IconWidth = ModeHubIcons.SecondaryIconBox,
+                IconHeight = ModeHubIcons.SecondaryIconBox,
+                TitleTracking = 0.0176f,
+                DescTracking = 0.0273f
+            }), OpenPassPanel);
+
+            Wire(ModeHubFactory.AddSecondaryCard(stack, new ModeHubFactory.ModeCardSpec
+            {
+                Title = GameText.Get("ui.mode_hub.wifi_title"),
+                Description = GameText.Get("ui.mode_hub.wifi_desc"),
+                IconKey = ModeHubIcons.Wifi,
+                IconBadgeBg = ModeHubFactory.IconGreen,
+                IconWidth = ModeHubIcons.SecondaryIconBox,
+                IconHeight = ModeHubIcons.SecondaryIconBox,
+                TitleTracking = 0.0879f,
+                DescTracking = 0f
+            }), () => OpenTable(false));
 
             if (BluetoothNetworkManager.IsSupported)
-                Wire(UiFactory.AddMenuAction(content, "Bluetooth", false), () => OpenTable(true));
+            {
+                Wire(ModeHubFactory.AddSecondaryCard(stack, new ModeHubFactory.ModeCardSpec
+                {
+                    Title = GameText.Get("ui.mode_hub.bluetooth_title"),
+                    Description = GameText.Get("ui.mode_hub.bluetooth_desc"),
+                    IconKey = ModeHubIcons.Bluetooth,
+                    IconBadgeBg = ModeHubFactory.IconYellow,
+                    IconWidth = ModeHubIcons.SecondaryIconBox,
+                    IconHeight = ModeHubIcons.SecondaryIconBox,
+                    TitleTracking = 0.0527f,
+                    DescTracking = 0.0273f
+                }), () => OpenTable(true));
+            }
 
-            Wire(UiFactory.AddMenuAction(content, "Назад", false), ReturnToMenu);
+            Wire(shell.TutorialButton, OpenTutorial);
+            Wire(shell.BackButton, ReturnToMenu);
+            ModeHubFactory.Finalize(shell);
 
             _passPanel = CreatePassPanel();
-            UiFactory.FinalizeMenuForm(scroll);
         }
 
         private static void Wire(Button button, UnityEngine.Events.UnityAction action)
         {
+            if (button == null || action == null)
+                return;
+            button.onClick.RemoveAllListeners();
             button.onClick.AddListener(GameAudio.PlayUiClick);
             button.onClick.AddListener(action);
         }
@@ -146,9 +221,18 @@ namespace Yahtzee.UI
 
             PassAndPlayManager.Begin(playerCount);
             if (_passPanel != null)
-                _passPanel.SetActive(false);
+                HidePassPanel(_passPanel);
 
             UIManager.Instance.SwitchToScreen(ScreenType.Gameplay);
+        }
+
+        private static void HidePassPanel(GameObject panel)
+        {
+            if (panel == null || !panel.activeSelf)
+                return;
+
+            UiFactory.PrepareSelectablesForTeardown(panel.transform);
+            panel.SetActive(false);
         }
 
         private GameObject CreatePassPanel()
@@ -165,14 +249,17 @@ namespace Yahtzee.UI
 
             var content = UiFactory.BeginScrollForm(panel.transform, out var scroll);
 
-            UiFactory.AddMenuTitle(content, "Pass & Play", "Сколько игроков за столом?");
-            Wire(UiFactory.AddMenuAction(content, "2 игрока", true), () => StartPassAndPlay(2));
-            Wire(UiFactory.AddMenuAction(content, "3 игрока", false), () => StartPassAndPlay(3));
-            Wire(UiFactory.AddMenuAction(content, "4 игрока", false), () => StartPassAndPlay(4));
-            Wire(UiFactory.AddMenuAction(content, "Назад", false), () => panel.SetActive(false));
+            UiFactory.AddMenuTitle(
+                content,
+                GameText.Get("ui.mode_hub.pass_panel_title"),
+                GameText.Get("ui.mode_hub.pass_panel_subtitle"));
+            Wire(UiFactory.AddMenuAction(content, GameText.Get("ui.mode_hub.players_2"), true), () => StartPassAndPlay(2));
+            Wire(UiFactory.AddMenuAction(content, GameText.Get("ui.mode_hub.players_3"), false), () => StartPassAndPlay(3));
+            Wire(UiFactory.AddMenuAction(content, GameText.Get("ui.mode_hub.players_4"), false), () => StartPassAndPlay(4));
+            Wire(UiFactory.AddMenuAction(content, GameText.Get("ui.common.back"), false), () => HidePassPanel(panel));
             UiFactory.FinalizeMenuForm(scroll);
 
-            panel.SetActive(false);
+            HidePassPanel(panel);
             return panel;
         }
 

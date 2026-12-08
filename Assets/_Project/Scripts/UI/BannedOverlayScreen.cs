@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 
+using Yahtzee.Localization;
 using Yahtzee.Network;
 
 namespace Yahtzee.UI
@@ -17,7 +18,7 @@ namespace Yahtzee.UI
             if (reasonText != null)
                 return;
 
-            reasonText = UiFactory.CreateLabel(transform, "Reason", "Вы заблокированы.", 32, TextAnchor.MiddleCenter);
+            reasonText = UiFactory.CreateLabel(transform, "Reason", GameText.Get("ui.common.banned"), 32, TextAnchor.MiddleCenter);
             UiFactory.Place(reasonText.rectTransform, 0.1f, 0.35f, 0.9f, 0.65f);
         }
 
@@ -37,9 +38,9 @@ namespace Yahtzee.UI
             if (reasonText == null)
                 return;
 
-            var text = string.IsNullOrEmpty(reason) ? "Вы заблокированы." : reason;
+            var text = string.IsNullOrEmpty(reason) ? GameText.Get("ui.common.banned") : reason;
             if (!string.IsNullOrEmpty(until))
-                text += "\nСрок: " + until;
+                text += "\n" + GameText.Format("ui.common.banned_until", until);
 
             reasonText.text = text;
         }

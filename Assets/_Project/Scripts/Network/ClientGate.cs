@@ -22,22 +22,20 @@ namespace Yahtzee.Network
             if (NetworkManager.Instance == null)
                 return;
 
-            var dto = await NetworkManager.Instance.RefreshServiceStatusAsync();
-            Apply(dto);
+            // RefreshServiceStatusAsync already calls Apply on success.
+            // On failure it returns null — keep last known feature flags (do not hard-disable).
+            await NetworkManager.Instance.RefreshServiceStatusAsync();
         }
 
         public static void Apply(ServiceStatusDto dto)
         {
-            LastStatus = dto;
             if (dto == null)
-            {
-                MatchmakingEnabled = false;
-                LobbiesEnabled = false;
-                ShopEnabled = false;
                 return;
-            }
+
+            LastStatus = dto;
 
             var features = dto.Features;
+            // Missing features object = treat as all enabled (server older than feature flags).
             MatchmakingEnabled = features == null || features.Matchmaking;
             LobbiesEnabled = features == null || features.Lobbies;
             ShopEnabled = features == null || features.Shop;

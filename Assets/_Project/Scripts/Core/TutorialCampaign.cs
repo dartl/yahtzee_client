@@ -1,26 +1,31 @@
 using UnityEngine;
+using Yahtzee.Localization;
 
 namespace Yahtzee.Core
 {
     public sealed class TutorialStep
     {
+        private readonly string _titleKey;
+        private readonly string _hintKey;
+        private readonly string _holdHintKey;
+
         public TutorialStep(
-            string title,
-            string hint,
-            string holdHint,
+            string titleKey,
+            string hintKey,
+            string holdHintKey,
             YahtzeeCategory category,
             params int[][] rolls)
         {
-            Title = title;
-            Hint = hint;
-            HoldHint = holdHint;
+            _titleKey = titleKey;
+            _hintKey = hintKey;
+            _holdHintKey = holdHintKey;
             Category = category;
             Rolls = rolls;
         }
 
-        public string Title { get; }
-        public string Hint { get; }
-        public string HoldHint { get; }
+        public string Title => GameText.Get(_titleKey);
+        public string Hint => GameText.Get(_hintKey);
+        public string HoldHint => GameText.Get(_holdHintKey);
         public YahtzeeCategory Category { get; }
         public int[][] Rolls { get; }
     }
@@ -34,44 +39,44 @@ namespace Yahtzee.Core
         public static readonly TutorialStep[] Steps =
         {
             new TutorialStep(
-                "Верхняя секция",
-                "В «Единицах» считаются только кости с 1. Чем больше единиц — тем выше очки (бонус за верх при сумме ≥ 63).",
-                "Оставьте единицы и нажмите «Бросок» ещё раз.",
+                "ui.tutorial.step_upper_title",
+                "ui.tutorial.step_upper_hint",
+                "ui.tutorial.step_upper_hold",
                 YahtzeeCategory.Ones,
                 new[] { 1, 1, 3, 4, 5 },
                 new[] { 1, 1, 1, 2, 6 }),
             new TutorialStep(
-                "Тройка",
-                "«Тройка» даёт сумму всех костей, если есть хотя бы три одинаковых. Иначе — 0.",
-                "Держите тройку двоек и перебросьте остальное.",
+                "ui.categories.three_of_a_kind",
+                "ui.tutorial.step_tok_hint",
+                "ui.tutorial.step_tok_hold",
                 YahtzeeCategory.ThreeOfAKind,
                 new[] { 2, 2, 5, 6, 3 },
                 new[] { 2, 2, 2, 4, 1 }),
             new TutorialStep(
-                "Фулл-хаус",
-                "«Фулл-хаус» — три одинаковых + пара (например 3+3+3+5+5). Фиксированные 25 очков.",
-                "Соберите тройку и пару — оставьте нужные кости.",
+                "ui.categories.full_house",
+                "ui.tutorial.step_fh_hint",
+                "ui.tutorial.step_fh_hold",
                 YahtzeeCategory.FullHouse,
                 new[] { 3, 3, 5, 2, 6 },
                 new[] { 3, 3, 3, 5, 5 }),
             new TutorialStep(
-                "Шанс",
-                "«Шанс» — просто сумма всех пяти костей. Сюда записывают удачный бросок, если нет нужной комбинации.",
-                "Оставьте крупные кости и перебросьте мелкие, чтобы поднять сумму.",
+                "ui.categories.chance",
+                "ui.tutorial.step_chance_hint",
+                "ui.tutorial.step_chance_hold",
                 YahtzeeCategory.Chance,
                 new[] { 6, 5, 2, 1, 3 },
                 new[] { 6, 5, 6, 4, 3 }),
             new TutorialStep(
-                "Большой стрит",
-                "«Большой стрит» — пять подряд (1–5 или 2–6), обычно 40 очков. Малый стрит — четыре подряд.",
-                "Оставьте последовательность и добейте стрит.",
+                "ui.categories.large_straight",
+                "ui.tutorial.step_ls_hint",
+                "ui.tutorial.step_ls_hold",
                 YahtzeeCategory.LargeStraight,
                 new[] { 1, 2, 3, 4, 6 },
                 new[] { 1, 2, 3, 4, 5 }),
             new TutorialStep(
-                "Яцзи",
-                "«Яцзи» — все пять костей одинаковые. Это 50 очков и самая редкая комбинация.",
-                "Держите шестёрки до пяти одинаковых.",
+                "ui.categories.yahtzee",
+                "ui.tutorial.step_yahtzee_hint",
+                "ui.tutorial.step_yahtzee_hold",
                 YahtzeeCategory.Yahtzee,
                 new[] { 6, 6, 6, 2, 4 },
                 new[] { 6, 6, 6, 6, 1 },
@@ -100,19 +105,26 @@ namespace Yahtzee.Core
         {
             switch (category)
             {
-                case YahtzeeCategory.Ones: return "Единицы";
-                case YahtzeeCategory.ThreeOfAKind: return "Тройка";
-                case YahtzeeCategory.FullHouse: return "Фулл-хаус";
-                case YahtzeeCategory.Chance: return "Шанс";
-                case YahtzeeCategory.LargeStraight: return "Большой стрит";
-                case YahtzeeCategory.Yahtzee: return "Яцзи";
+                case YahtzeeCategory.Ones: return GameText.Get("ui.categories.ones");
+                case YahtzeeCategory.Twos: return GameText.Get("ui.categories.twos");
+                case YahtzeeCategory.Threes: return GameText.Get("ui.categories.threes");
+                case YahtzeeCategory.Fours: return GameText.Get("ui.categories.fours");
+                case YahtzeeCategory.Fives: return GameText.Get("ui.categories.fives");
+                case YahtzeeCategory.Sixes: return GameText.Get("ui.categories.sixes");
+                case YahtzeeCategory.ThreeOfAKind: return GameText.Get("ui.categories.three_of_a_kind");
+                case YahtzeeCategory.FourOfAKind: return GameText.Get("ui.categories.four_of_a_kind");
+                case YahtzeeCategory.FullHouse: return GameText.Get("ui.categories.full_house");
+                case YahtzeeCategory.SmallStraight: return GameText.Get("ui.categories.small_straight");
+                case YahtzeeCategory.LargeStraight: return GameText.Get("ui.categories.large_straight");
+                case YahtzeeCategory.Yahtzee: return GameText.Get("ui.categories.yahtzee");
+                case YahtzeeCategory.Chance: return GameText.Get("ui.categories.chance");
                 default: return category.ToString();
             }
         }
 
         public static string ScoreHint(TutorialStep step)
         {
-            return "Выберите «" + CategoryTitle(step.Category) + "» и нажмите «Записать».";
+            return GameText.Format("ui.tutorial.score_hint", CategoryTitle(step.Category));
         }
     }
 }

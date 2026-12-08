@@ -51,8 +51,11 @@ namespace Yahtzee.Core
 
         [Header("Tray Dimensions")]
         [SerializeField] private float floorY = 0f;
-        [SerializeField] private float wallHeight = 0.14f;
-        [SerializeField] private float wallThickness = 0.07f;
+        [Tooltip("Visible wood rail height above the felt pit.")]
+        [SerializeField] private float wallHeight = 0.15f;
+        [SerializeField] private float wallThickness = 0.08f;
+        [Tooltip("Invisible collider height so dice cannot hop out. Must be > wallHeight.")]
+        [SerializeField] private float containmentHeight = 0.9f;
         [SerializeField] [Range(0f, 0.2f)] private float bevelWidth;
         [SerializeField] [Range(0f, 1f)] private float neonHeightFactor = 0.55f;
         [SerializeField] private float neonThickness = 0.012f;
@@ -60,11 +63,18 @@ namespace Yahtzee.Core
         [SerializeField] private float lidHeight = 3.5f;
 
         [Header("Physics")]
-        [SerializeField] private float bounciness = 0.45f;
-        [SerializeField] private float dynamicFriction = 0.4f;
-        [SerializeField] private float staticFriction = 0.42f;
+        // Soft wood rim bounce + felt grip — dice tumble off each other instead of wedging.
+        [SerializeField] private float bounciness = 0.35f;
+        [SerializeField] private float dynamicFriction = 0.48f;
+        [SerializeField] private float staticFriction = 0.52f;
         [SerializeField] private string dieTag = "Dice";
         [SerializeField] private bool pushDiceOnRebuild = true;
+
+        [Header("Authored Model")]
+        [SerializeField] private bool useAuthoredModel = true;
+        [SerializeField] private GameObject authoredTrayPrefab;
+        [Tooltip("Fallback Resources path without extension.")]
+        [SerializeField] private string authoredTrayResourcePath = "DiceTray/DiceTray_Model";
 
         [Header("Debug")]
         [SerializeField] private bool drawGizmos = true;
@@ -89,6 +99,12 @@ namespace Yahtzee.Core
         private Material _wallMat;
         private Material _neonMat;
 
+        private Transform _authoredRoot;
+        private Renderer[] _authoredRenderers;
+        private readonly Transform[] _authoredKeepSlots = new Transform[5];
+        private bool _authoredReady;
+        private float _fittedWallHeight = 0.18f;
+
         private int _lastWidth = -1;
         private int _lastHeight = -1;
         private bool _lastLandscape;
@@ -96,12 +112,55 @@ namespace Yahtzee.Core
         private Bounds _outerBounds;
         private bool _hasBounds;
         private FloorQuad _lastFloor;
+        private FloorQuad _lastPit;
         private bool _hasFloor;
+        private float _keepBandFraction = 0.17f;
 
         public Bounds InnerBounds => _innerBounds;
         public Bounds OuterBounds => _outerBounds;
         public bool HasBounds => _hasBounds;
         public float FloorY => floorY;
+        /// <summary>World Y of the playable felt top (dice rest on this plane).</summary>
+        public float FeltSurfaceY
+        {
+            get
+            {
+                if (_floorCollider != null && _floorCollider.enabled)
+                    return _floorCollider.bounds.max.y;
+                // Authored trays recess the pit above the mesh bottom.
+                if (_authoredReady)
+                    return floorY + Mathf.Max(0.04f, WallHeight * 0.30f);
+                return floorY + 0.004f;
+            }
+        }
+        public float WallHeight => _authoredReady
+            ? Mathf.Max(0.08f, _fittedWallHeight)
+            : Mathf.Max(0.12f, wallHeight);
+        public float WallThickness => Mathf.Max(0.08f, wallThickness);
+        public float KeepBandFraction => _keepBandFraction;
+        public bool HasAuthoredModel => _authoredReady;
+
+        /// <summary>South fraction of the crate reserved for the keep shelf (0.08–0.35).</summary>
+        public void SetKeepBandFraction(float fraction)
+        {
+            _keepBandFraction = Mathf.Clamp(fraction, 0.08f, 0.35f);
+        }
+
+        /// <summary>World-space keep nest positions from the authored Blender empties (or false).</summary>
+        public bool TryGetAuthoredKeepSlots(Vector3[] worldSlots)
+        {
+            if (!_authoredReady || worldSlots == null || worldSlots.Length < 5)
+                return false;
+
+            for (var i = 0; i < 5; i++)
+            {
+                if (_authoredKeepSlots[i] == null)
+                    return false;
+                worldSlots[i] = _authoredKeepSlots[i].position;
+            }
+
+            return true;
+        }
 
         private void OnEnable()
         {
@@ -109,10 +168,11 @@ namespace Yahtzee.Core
             landscapeMargins = ViewportMargin.LandscapeDesktop;
             portraitMargins = ViewportMargin.PortraitMobile;
             bevelWidth = 0f;
-            showRimBand = true;
-            wallHeight = 0.16f;
-            wallThickness = 0.085f;
-            neonThickness = 0.028f;
+            showRimBand = false;
+            wallHeight = 0.18f;
+            wallThickness = 0.13f;
+            containmentHeight = 0.95f;
+            neonThickness = 0.02f;
             neonHeightFactor = 1f;
             EnsureHierarchy();
             Rebuild();
@@ -180,7 +240,7 @@ namespace Yahtzee.Core
             if (skin != null && skin.skinId == "classic-clean")
                 skin.ApplyClassicCleanDefaults();
 
-            // Recreate materials so Unlit/flat Classic Clean always wins over stale Lit mats.
+            // Recreate materials so Lit Classic Clean (with soft shadows) wins over stale mats.
             ReleaseMaterials();
             _lastWidth = -1;
             Rebuild();
@@ -203,7 +263,10 @@ namespace Yahtzee.Core
 
             _lastFloor = quad;
             _hasFloor = true;
+            FloorQuad keepBand;
+            SplitKeepBand(quad, out _lastPit, out keepBand);
             BuildGeometry(quad);
+            // Outer crate walls — not pit-only — so dice cannot hop the visual rim.
             BuildColliders(quad);
             CacheBounds(quad);
 
@@ -256,8 +319,21 @@ namespace Yahtzee.Core
             return true;
         }
 
-        /// <summary>Outer floor corners in order BL, BR, TR, TL (y = floor).</summary>
+        /// <summary>Felt pit corners in order BL, BR, TR, TL (y = floor). Keep bay sits south of BL/BR.</summary>
         public bool TryGetFloorCorners(Vector3[] corners)
+        {
+            if (!_hasFloor || corners == null || corners.Length < 4)
+                return false;
+
+            corners[0] = _lastPit.Bl;
+            corners[1] = _lastPit.Br;
+            corners[2] = _lastPit.Tr;
+            corners[3] = _lastPit.Tl;
+            return true;
+        }
+
+        /// <summary>Full crate footprint including the keep band (BL, BR, TR, TL).</summary>
+        public bool TryGetOuterCorners(Vector3[] corners)
         {
             if (!_hasFloor || corners == null || corners.Length < 4)
                 return false;
@@ -283,9 +359,21 @@ namespace Yahtzee.Core
         private bool TryComputeFloorQuad(out FloorQuad quad)
         {
             quad = default;
+
+            // Prefab Stage / no gameplay camera: fixed local crate so rails stay solid boxes,
+            // not paper strips stretched across a huge Scene-view projection.
+            if (ShouldUsePrefabPreviewQuad())
+            {
+                quad = BuildLocalPreviewQuad(1.55f, 0.95f);
+                return true;
+            }
+
             var camera = targetCamera != null ? targetCamera : Camera.main;
             if (camera == null)
-                return false;
+            {
+                quad = BuildLocalPreviewQuad(1.55f, 0.95f);
+                return true;
+            }
 
             var margin = ActiveMargins();
             var x0 = Mathf.Clamp01(margin.left);
@@ -293,7 +381,10 @@ namespace Yahtzee.Core
             var y0 = Mathf.Clamp01(margin.bottom);
             var y1 = Mathf.Clamp01(1f - margin.top);
             if (x1 - x0 < 0.08f || y1 - y0 < 0.08f)
-                return false;
+            {
+                quad = BuildLocalPreviewQuad(1.55f, 0.95f);
+                return true;
+            }
 
             // Project viewport corners, then take the INSCRIBED AABB so perspective does not
             // push the crate past the left/top of the Game view (outer AABB overshoots).
@@ -309,11 +400,44 @@ namespace Yahtzee.Core
             raw.Tr.y = floorY;
             raw.Tl.y = floorY;
             quad = ToInscribedAxisAlignedBox(raw);
-            quad = InsetAxisAligned(quad, Mathf.Max(0.02f, wallThickness * 0.65f));
+            // Light side inset only — heavy inset ate height and opened white gutters.
+            quad = InsetAxisAligned(quad, Mathf.Max(0.01f, wallThickness * 0.22f));
 
             var width = Mathf.Abs(quad.Br.x - quad.Bl.x);
             var depth = Mathf.Abs(quad.Tl.z - quad.Bl.z);
-            return width > 0.25f && depth > 0.25f;
+            if (width <= 0.25f || depth <= 0.25f)
+            {
+                quad = BuildLocalPreviewQuad(1.55f, 0.95f);
+                return true;
+            }
+
+            return true;
+        }
+
+        private FloorQuad BuildLocalPreviewQuad(float width, float depth)
+        {
+            var origin = transform.position;
+            var halfW = width * 0.5f;
+            var halfD = depth * 0.5f;
+            return new FloorQuad
+            {
+                Bl = new Vector3(origin.x - halfW, floorY, origin.z - halfD),
+                Br = new Vector3(origin.x + halfW, floorY, origin.z - halfD),
+                Tr = new Vector3(origin.x + halfW, floorY, origin.z + halfD),
+                Tl = new Vector3(origin.x - halfW, floorY, origin.z + halfD)
+            };
+        }
+
+        private static bool ShouldUsePrefabPreviewQuad()
+        {
+#if UNITY_EDITOR
+            if (Application.isPlaying)
+                return false;
+            var stage = UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage();
+            return stage != null;
+#else
+            return false;
+#endif
         }
 
         private FloorQuad ToAxisAlignedBox(FloorQuad q)
@@ -322,7 +446,9 @@ namespace Yahtzee.Core
         }
 
         /// <summary>
-        /// Axis-aligned box inside the projected trapezoid (intersection of near/far X spans).
+        /// Axis-aligned crate from the projected trapezoid. X uses the near/far intersection
+        /// (no side overshoot); Z keeps the full near→far span so the tray actually fills
+        /// the UI band under the scorecard (inscribed-min far edge left a white gap).
         /// </summary>
         private FloorQuad ToInscribedAxisAlignedBox(FloorQuad q)
         {
@@ -340,9 +466,9 @@ namespace Yahtzee.Core
             }
 
             var minZ = Mathf.Min(q.Bl.z, q.Br.z);
-            var maxZ = Mathf.Min(q.Tl.z, q.Tr.z);
+            var maxZ = Mathf.Max(q.Tl.z, q.Tr.z);
             if (maxZ <= minZ + 0.15f)
-                maxZ = Mathf.Max(q.Tl.z, q.Tr.z);
+                maxZ = minZ + 0.15f;
 
             return new FloorQuad
             {
@@ -371,6 +497,27 @@ namespace Yahtzee.Core
             };
         }
 
+        /// <summary>
+        /// Felt under N/W/E rails. South edge stays at the keep mouth (tiny tuck under the
+        /// shelf lip only) — never past the storage bay.
+        /// </summary>
+        private FloorQuad ExpandPitFelt(FloorQuad pit, float thickness)
+        {
+            var expand = Mathf.Max(0.06f, thickness * 1.15f);
+            var minX = Mathf.Min(pit.Bl.x, pit.Br.x) - expand;
+            var maxX = Mathf.Max(pit.Bl.x, pit.Br.x) + expand;
+            // Flush with keep north face — no blue south of the storage shelf.
+            var minZ = Mathf.Min(pit.Bl.z, pit.Br.z);
+            var maxZ = Mathf.Max(pit.Tl.z, pit.Tr.z) + expand;
+            return new FloorQuad
+            {
+                Bl = new Vector3(minX, floorY, minZ),
+                Br = new Vector3(maxX, floorY, minZ),
+                Tr = new Vector3(maxX, floorY, maxZ),
+                Tl = new Vector3(minX, floorY, maxZ)
+            };
+        }
+
         private Vector3 ViewportToFloor(Camera camera, float vx, float vy)
         {
             var ray = camera.ViewportPointToRay(new Vector3(vx, vy, 0f));
@@ -385,66 +532,433 @@ namespace Yahtzee.Core
 
         private void CacheBounds(FloorQuad quad)
         {
+            if (_authoredReady && TryGetAuthoredWorldBounds(out var authoredBounds))
+            {
+                var rim = Mathf.Max(0.08f, wallThickness * 0.9f);
+                var outerMin = new Vector3(authoredBounds.min.x, floorY, authoredBounds.min.z);
+                var outerMax = new Vector3(
+                    authoredBounds.max.x,
+                    floorY + Mathf.Max(wallHeight, authoredBounds.size.y),
+                    authoredBounds.max.z);
+                var innerMin = new Vector3(outerMin.x + rim, floorY, outerMin.z + rim);
+                var innerMax = new Vector3(outerMax.x - rim, outerMax.y, outerMax.z - rim);
+                _outerBounds = new Bounds((outerMin + outerMax) * 0.5f, outerMax - outerMin);
+                _innerBounds = new Bounds((innerMin + innerMax) * 0.5f, innerMax - innerMin);
+                _hasBounds = true;
+                return;
+            }
+
             var inset = Mathf.Max(0.04f, wallThickness);
             var inner = InsetQuad(quad, inset);
-            var outerMin = new Vector3(
+            var outerMinQ = new Vector3(
                 Mathf.Min(Mathf.Min(quad.Bl.x, quad.Br.x), Mathf.Min(quad.Tr.x, quad.Tl.x)),
                 floorY,
                 Mathf.Min(Mathf.Min(quad.Bl.z, quad.Br.z), Mathf.Min(quad.Tr.z, quad.Tl.z)));
-            var outerMax = new Vector3(
+            var outerMaxQ = new Vector3(
                 Mathf.Max(Mathf.Max(quad.Bl.x, quad.Br.x), Mathf.Max(quad.Tr.x, quad.Tl.x)),
                 floorY + wallHeight,
                 Mathf.Max(Mathf.Max(quad.Bl.z, quad.Br.z), Mathf.Max(quad.Tr.z, quad.Tl.z)));
-            var innerMin = new Vector3(
+            var innerMinQ = new Vector3(
                 Mathf.Min(Mathf.Min(inner.Bl.x, inner.Br.x), Mathf.Min(inner.Tr.x, inner.Tl.x)),
                 floorY,
                 Mathf.Min(Mathf.Min(inner.Bl.z, inner.Br.z), Mathf.Min(inner.Tr.z, inner.Tl.z)));
-            var innerMax = new Vector3(
+            var innerMaxQ = new Vector3(
                 Mathf.Max(Mathf.Max(inner.Bl.x, inner.Br.x), Mathf.Max(inner.Tr.x, inner.Tl.x)),
                 floorY + wallHeight,
                 Mathf.Max(Mathf.Max(inner.Bl.z, inner.Br.z), Mathf.Max(inner.Tr.z, inner.Tl.z)));
 
-            _outerBounds = new Bounds((outerMin + outerMax) * 0.5f, outerMax - outerMin);
-            _innerBounds = new Bounds((innerMin + innerMax) * 0.5f, innerMax - innerMin);
+            _outerBounds = new Bounds((outerMinQ + outerMaxQ) * 0.5f, outerMaxQ - outerMinQ);
+            _innerBounds = new Bounds((innerMinQ + innerMaxQ) * 0.5f, innerMaxQ - innerMinQ);
             _hasBounds = true;
         }
 
-        private void BuildGeometry(FloorQuad quad)
+        private void BuildGeometry(FloorQuad crate)
         {
-            var center = quad.Center;
-            var t = Mathf.Max(0.06f, wallThickness);
+            var center = crate.Center;
+            var t = Mathf.Max(0.08f, wallThickness);
             var h = Mathf.Max(0.12f, wallHeight);
-            var lip = Mathf.Max(0.02f, neonThickness);
-            var basePad = t * 0.55f;
+            FloorQuad keepBand;
+            SplitKeepBand(crate, out var pit, out keepBand);
+            _lastPit = pit;
 
-            // Soft white pit inset slightly inside the slate frame.
-            var floor = InsetAxisAligned(quad, 0.004f);
+            if (useAuthoredModel && TryEnsureAuthoredModel())
+            {
+                // Authored must be active before fit — Renderer.bounds are stale while disabled.
+                SetProceduralVisualsActive(false);
+                FitAuthoredModelToCrate(crate);
+                PaintAuthoredMaterials();
+                if (_neonFilter != null)
+                    _neonFilter.gameObject.SetActive(false);
+                if (_neonRenderer != null)
+                    _neonRenderer.enabled = false;
+                return;
+            }
+
+            _authoredReady = false;
+            SetProceduralVisualsActive(true);
+
+            // Felt = throw pit only. Tucks under N/W/E; south stops at the keep mouth
+            // so blue never sticks out past the storage shelf.
+            var floor = ExpandPitFelt(pit, t);
             floor.Bl.y = floorY + 0.004f;
             floor.Br.y = floorY + 0.004f;
             floor.Tr.y = floorY + 0.004f;
             floor.Tl.y = floorY + 0.004f;
 
             ReplaceMesh(ref _floorMesh, BuildFloorMesh(floor, center), _floorFilter);
-            // Walls + outer skirt = one solid slate frame with sharp corners.
-            ReplaceMesh(ref _wallsMesh, BuildMinimalBoxWalls(quad, center, h, t, basePad), _wallsFilter);
-            // Darker top lip — clear border reading from any camera angle.
-            ReplaceMesh(ref _neonMesh, BuildBoxTopLip(quad, center, h, t, lip), _neonFilter);
+            // N/W/E only around the felt pit. KeepPlatform is the entire south board —
+            // side rails must NOT continue past the shelf (looked like sticks past the crate).
+            ReplaceMesh(ref _wallsMesh, BuildSolidWoodRails(pit, center, h, t), _wallsFilter);
 
             _floorFilter.transform.SetPositionAndRotation(center, Quaternion.identity);
             _wallsFilter.transform.SetPositionAndRotation(center, Quaternion.identity);
-            _neonFilter.transform.SetPositionAndRotation(center, Quaternion.identity);
             _floorRenderer.sharedMaterial = _floorMat;
             _wallsRenderer.sharedMaterial = _wallMat;
-            _neonRenderer.sharedMaterial = _neonMat;
             _floorRenderer.shadowCastingMode = ShadowCastingMode.Off;
-            _floorRenderer.receiveShadows = false;
-            _wallsRenderer.shadowCastingMode = ShadowCastingMode.Off;
-            _wallsRenderer.receiveShadows = false;
-            _neonRenderer.shadowCastingMode = ShadowCastingMode.Off;
-            _neonRenderer.receiveShadows = false;
+            _floorRenderer.receiveShadows = true;
+            _wallsRenderer.shadowCastingMode = ShadowCastingMode.On;
+            _wallsRenderer.receiveShadows = true;
 
-            _neonFilter.gameObject.SetActive(true);
-            _neonRenderer.enabled = true;
+            if (_neonFilter != null)
+                _neonFilter.gameObject.SetActive(false);
+            if (_neonRenderer != null)
+                _neonRenderer.enabled = false;
+        }
+
+        private void SetProceduralVisualsActive(bool active)
+        {
+            if (_floorRenderer != null)
+                _floorRenderer.enabled = active;
+            if (_wallsRenderer != null)
+                _wallsRenderer.enabled = active;
+            if (_authoredRoot != null)
+                _authoredRoot.gameObject.SetActive(useAuthoredModel && _authoredReady && !active);
+        }
+
+        private bool TryEnsureAuthoredModel()
+        {
+            // Destroyed instances compare as null via Unity's overload.
+            if (_authoredRoot != null)
+            {
+                _authoredReady = true;
+                return true;
+            }
+
+            _authoredReady = false;
+            var prefab = authoredTrayPrefab;
+            if (prefab == null && !string.IsNullOrEmpty(authoredTrayResourcePath))
+                prefab = Resources.Load<GameObject>(authoredTrayResourcePath);
+
+#if UNITY_EDITOR
+            if (prefab == null)
+            {
+                prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                    "Assets/Prefabs/UI/World/DiceTray_Model.prefab");
+                if (prefab == null)
+                    prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                        "Assets/_Project/Art/DiceTray/DiceTray.glb");
+                if (prefab == null)
+                    prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                        "Assets/_Project/Art/DiceTray/DiceTray.obj");
+            }
+#endif
+
+            if (prefab == null)
+            {
+                _authoredReady = false;
+                return false;
+            }
+
+            authoredTrayPrefab = prefab;
+
+            // Drop scene leftovers from a prior play-mode bake (often huge CoverTable scale).
+            for (var i = transform.childCount - 1; i >= 0; i--)
+            {
+                var child = transform.GetChild(i);
+                if (child == null || child.name != "DiceTray_Authored")
+                    continue;
+                if (Application.isPlaying)
+                    Destroy(child.gameObject);
+                else
+                    DestroyImmediate(child.gameObject);
+            }
+
+            var instance = Instantiate(prefab, transform);
+            instance.name = "DiceTray_Authored";
+            instance.transform.localPosition = Vector3.zero;
+            instance.transform.localRotation = Quaternion.identity;
+            instance.transform.localScale = Vector3.one;
+            _authoredRoot = instance.transform;
+            _authoredRenderers = instance.GetComponentsInChildren<Renderer>(true);
+
+            for (var i = 0; i < _authoredKeepSlots.Length; i++)
+                _authoredKeepSlots[i] = null;
+
+            var slots = instance.GetComponentsInChildren<Transform>(true);
+            for (var i = 0; i < slots.Length; i++)
+            {
+                var t = slots[i];
+                if (t == null || !t.name.StartsWith("KeepSlot_", System.StringComparison.Ordinal))
+                    continue;
+                if (!int.TryParse(t.name.Substring("KeepSlot_".Length), out var index))
+                    continue;
+                if (index >= 0 && index < _authoredKeepSlots.Length)
+                    _authoredKeepSlots[index] = t;
+            }
+
+            _authoredReady = true;
+            return true;
+        }
+
+        private void FitAuthoredModelToCrate(FloorQuad crate)
+        {
+            if (_authoredRoot == null)
+                return;
+
+            // Reset before measuring (parent may already carry a non-uniform lossy scale).
+            _authoredRoot.localPosition = Vector3.zero;
+            // New GLB parks KeepSlots on +Z; gameplay keep band is south (−Z / bottom of screen).
+            _authoredRoot.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            _authoredRoot.localScale = Vector3.one;
+
+            var localBounds = CalculateAuthoredLocalBounds();
+            var localSize = localBounds.size;
+            if (localSize.x < 0.01f || localSize.z < 0.01f)
+                return;
+
+            var targetMinX = Mathf.Min(crate.Bl.x, crate.Br.x);
+            var targetMaxX = Mathf.Max(crate.Bl.x, crate.Br.x);
+            var targetMinZ = Mathf.Min(crate.Bl.z, crate.Br.z);
+            var targetMaxZ = Mathf.Max(crate.Tl.z, crate.Tr.z);
+            var targetW = Mathf.Max(0.2f, targetMaxX - targetMinX);
+            var targetD = Mathf.Max(0.2f, targetMaxZ - targetMinZ);
+
+            // Rough floor fit first (parent lossy compensated).
+            var parentLossy = transform.lossyScale;
+            var sx = targetW / Mathf.Max(0.0001f, localSize.x * Mathf.Abs(parentLossy.x));
+            var sz = targetD / Mathf.Max(0.0001f, localSize.z * Mathf.Abs(parentLossy.z));
+            var sy = (sx + sz) * 0.5f;
+            _authoredRoot.localScale = new Vector3(sx, sy, sz);
+
+            if (!TryGetAuthoredWorldBounds(out var worldBounds))
+                return;
+
+            var targetCenter = new Vector3(
+                (targetMinX + targetMaxX) * 0.5f,
+                floorY,
+                (targetMinZ + targetMaxZ) * 0.5f);
+            var delta = targetCenter - worldBounds.center;
+            delta.y = floorY - worldBounds.min.y;
+            _authoredRoot.position += delta;
+
+            // Perspective polish: match the model's on-screen AABB to the UI free rect
+            // so walls don't tuck under YADZY / leave a white strip above Home/Roll.
+            RefineAuthoredFitToViewport();
+
+            if (TryGetAuthoredWorldBounds(out worldBounds))
+                _fittedWallHeight = Mathf.Max(0.08f, worldBounds.size.y);
+            else
+                _fittedWallHeight = Mathf.Max(0.08f, localSize.y * sy * Mathf.Abs(parentLossy.y));
+            wallHeight = _fittedWallHeight;
+        }
+
+        private void RefineAuthoredFitToViewport()
+        {
+            var camera = Camera.main;
+            if (camera == null || _authoredRoot == null)
+                return;
+
+            var margins = ActiveMargins();
+            // AABB projects a bit larger than the visible wood; slight north clearance keeps
+            // YADZY readable, slight south bias eats the paper strip above Home/Roll.
+            const float northClearance = 0.008f;
+            const float southBias = 0.003f;
+            var targetMin = new Vector2(margins.left, Mathf.Max(0.02f, margins.bottom - southBias));
+            var targetMax = new Vector2(1f - margins.right, Mathf.Max(targetMin.y + 0.1f, 1f - margins.top - northClearance));
+            var targetW = Mathf.Max(0.05f, targetMax.x - targetMin.x);
+            var targetH = Mathf.Max(0.05f, targetMax.y - targetMin.y);
+            var targetCenter = (targetMin + targetMax) * 0.5f;
+
+            for (var iter = 0; iter < 5; iter++)
+            {
+                if (!TryProjectAuthoredViewport(camera, out var minV, out var maxV))
+                    return;
+
+                var curW = Mathf.Max(0.0001f, maxV.x - minV.x);
+                var curH = Mathf.Max(0.0001f, maxV.y - minV.y);
+                var ls = _authoredRoot.localScale;
+                ls.x *= targetW / curW;
+                ls.z *= targetH / curH;
+                ls.y = (ls.x + ls.z) * 0.5f;
+                _authoredRoot.localScale = ls;
+
+                if (!TryProjectAuthoredViewport(camera, out minV, out maxV))
+                    return;
+
+                var curCenter = (minV + maxV) * 0.5f;
+                var curWorld = ViewportToFloor(camera, curCenter.x, curCenter.y);
+                var tgtWorld = ViewportToFloor(camera, targetCenter.x, targetCenter.y);
+                var move = tgtWorld - curWorld;
+                move.y = 0f;
+                _authoredRoot.position += move;
+
+                if (TryGetAuthoredWorldBounds(out var wb))
+                {
+                    var p = _authoredRoot.position;
+                    p.y += floorY - wb.min.y;
+                    _authoredRoot.position = p;
+                }
+            }
+        }
+
+        private bool TryProjectAuthoredViewport(Camera camera, out Vector2 minV, out Vector2 maxV)
+        {
+            minV = new Vector2(1f, 1f);
+            maxV = new Vector2(0f, 0f);
+            if (!TryGetAuthoredWorldBounds(out var bounds))
+                return false;
+
+            var c = bounds.center;
+            var e = bounds.extents;
+            for (var i = 0; i < 8; i++)
+            {
+                var corner = c + new Vector3(
+                    (i & 1) == 0 ? -e.x : e.x,
+                    (i & 2) == 0 ? -e.y : e.y,
+                    (i & 4) == 0 ? -e.z : e.z);
+                var v = camera.WorldToViewportPoint(corner);
+                if (v.z <= 0.01f)
+                    continue;
+                minV.x = Mathf.Min(minV.x, v.x);
+                minV.y = Mathf.Min(minV.y, v.y);
+                maxV.x = Mathf.Max(maxV.x, v.x);
+                maxV.y = Mathf.Max(maxV.y, v.y);
+            }
+
+            return maxV.x > minV.x && maxV.y > minV.y;
+        }
+
+        private bool TryGetAuthoredWorldBounds(out Bounds bounds)
+        {
+            bounds = new Bounds(Vector3.zero, Vector3.zero);
+            if (_authoredRenderers == null || _authoredRenderers.Length == 0)
+                return false;
+
+            var has = false;
+            for (var i = 0; i < _authoredRenderers.Length; i++)
+            {
+                var renderer = _authoredRenderers[i];
+                if (renderer == null || !renderer.enabled)
+                    continue;
+                if (!has)
+                {
+                    bounds = renderer.bounds;
+                    has = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(renderer.bounds);
+                }
+            }
+
+            return has;
+        }
+
+        private Bounds CalculateAuthoredLocalBounds()
+        {
+            var bounds = new Bounds(Vector3.zero, Vector3.zero);
+            var has = false;
+            if (_authoredRenderers == null)
+                return bounds;
+
+            for (var i = 0; i < _authoredRenderers.Length; i++)
+            {
+                var renderer = _authoredRenderers[i];
+                if (renderer == null)
+                    continue;
+                var filter = renderer.GetComponent<MeshFilter>();
+                if (filter == null || filter.sharedMesh == null)
+                    continue;
+
+                var meshBounds = filter.sharedMesh.bounds;
+                // Mesh bounds are in the renderer's local space; convert into authored root space.
+                var localToRoot = _authoredRoot.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
+                var corners = new Vector3[8];
+                var c = meshBounds.center;
+                var e = meshBounds.extents;
+                corners[0] = localToRoot.MultiplyPoint3x4(c + new Vector3(-e.x, -e.y, -e.z));
+                corners[1] = localToRoot.MultiplyPoint3x4(c + new Vector3(-e.x, -e.y, e.z));
+                corners[2] = localToRoot.MultiplyPoint3x4(c + new Vector3(-e.x, e.y, -e.z));
+                corners[3] = localToRoot.MultiplyPoint3x4(c + new Vector3(-e.x, e.y, e.z));
+                corners[4] = localToRoot.MultiplyPoint3x4(c + new Vector3(e.x, -e.y, -e.z));
+                corners[5] = localToRoot.MultiplyPoint3x4(c + new Vector3(e.x, -e.y, e.z));
+                corners[6] = localToRoot.MultiplyPoint3x4(c + new Vector3(e.x, e.y, -e.z));
+                corners[7] = localToRoot.MultiplyPoint3x4(c + new Vector3(e.x, e.y, e.z));
+                for (var k = 0; k < 8; k++)
+                {
+                    if (!has)
+                    {
+                        bounds = new Bounds(corners[k], Vector3.zero);
+                        has = true;
+                    }
+                    else
+                    {
+                        bounds.Encapsulate(corners[k]);
+                    }
+                }
+            }
+
+            return bounds;
+        }
+
+        private void PaintAuthoredMaterials()
+        {
+            if (_authoredRenderers == null)
+                return;
+
+            // Authored GLB ships baked wood albedo/normal/roughness. Never replace those
+            // with flat procedural tray colors — only tune shadow casting for the pit.
+            for (var i = 0; i < _authoredRenderers.Length; i++)
+            {
+                var renderer = _authoredRenderers[i];
+                if (renderer == null)
+                    continue;
+
+                var shared = renderer.sharedMaterials;
+                if (shared == null || shared.Length == 0)
+                    continue;
+
+                var floorOnly = shared.Length == 1 && shared[0] != null
+                    && shared[0].name.IndexOf("Floor", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                renderer.shadowCastingMode = floorOnly ? ShadowCastingMode.Off : ShadowCastingMode.On;
+                renderer.receiveShadows = true;
+            }
+        }
+
+        private void SplitKeepBand(FloorQuad crate, out FloorQuad pit, out FloorQuad keep)
+        {
+            var minX = Mathf.Min(crate.Bl.x, crate.Br.x);
+            var maxX = Mathf.Max(crate.Bl.x, crate.Br.x);
+            var minZ = Mathf.Min(crate.Bl.z, crate.Br.z);
+            var maxZ = Mathf.Max(crate.Tl.z, crate.Tr.z);
+            var depth = Mathf.Max(0.2f, maxZ - minZ);
+            var keepDepth = Mathf.Clamp(depth * _keepBandFraction, 0.12f, depth * 0.4f);
+            var pitSouth = minZ + keepDepth;
+
+            keep = new FloorQuad
+            {
+                Bl = new Vector3(minX, floorY, minZ),
+                Br = new Vector3(maxX, floorY, minZ),
+                Tr = new Vector3(maxX, floorY, pitSouth),
+                Tl = new Vector3(minX, floorY, pitSouth)
+            };
+            pit = new FloorQuad
+            {
+                Bl = new Vector3(minX, floorY, pitSouth),
+                Br = new Vector3(maxX, floorY, pitSouth),
+                Tr = new Vector3(maxX, floorY, maxZ),
+                Tl = new Vector3(minX, floorY, maxZ)
+            };
         }
 
         private static FloorQuad InsetQuad(FloorQuad quad, float inset)
@@ -496,37 +1010,29 @@ namespace Yahtzee.Core
         }
 
         /// <summary>
-        /// Minimalist rectangular crate: outer skirt + four AABB walls that meet at every corner.
+        /// North + West + East around the felt pit only. South is the keep shelf board.
         /// </summary>
-        private Mesh BuildMinimalBoxWalls(FloorQuad quad, Vector3 center, float height, float thickness, float basePad)
+        private Mesh BuildSolidWoodRails(FloorQuad pit, Vector3 center, float height, float thickness)
         {
-            var mesh = new Mesh { name = "DiceTrayBoxWalls" };
-            var verts = new List<Vector3>(160);
-            var tris = new List<int>(240);
+            var mesh = new Mesh { name = "DiceTrayWoodRails" };
+            var verts = new List<Vector3>(96);
+            var tris = new List<int>(144);
 
-            var minX = Mathf.Min(Mathf.Min(quad.Bl.x, quad.Br.x), Mathf.Min(quad.Tr.x, quad.Tl.x)) - center.x;
-            var maxX = Mathf.Max(Mathf.Max(quad.Bl.x, quad.Br.x), Mathf.Max(quad.Tr.x, quad.Tl.x)) - center.x;
-            var minZ = Mathf.Min(Mathf.Min(quad.Bl.z, quad.Br.z), Mathf.Min(quad.Tr.z, quad.Tl.z)) - center.z;
-            var maxZ = Mathf.Max(Mathf.Max(quad.Bl.z, quad.Br.z), Mathf.Max(quad.Tr.z, quad.Tl.z)) - center.z;
+            var minX = Mathf.Min(pit.Bl.x, pit.Br.x) - center.x;
+            var maxX = Mathf.Max(pit.Bl.x, pit.Br.x) - center.x;
+            var minZ = Mathf.Min(pit.Bl.z, pit.Br.z) - center.z;
+            var maxZ = Mathf.Max(pit.Tl.z, pit.Tr.z) - center.z;
             var t = thickness;
-            var pad = Mathf.Max(0.02f, basePad);
-            var skirtH = Mathf.Max(0.04f, height * 0.32f);
-            var outerMinX = minX - t - pad;
-            var outerMaxX = maxX + t + pad;
-            var outerMinZ = minZ - t - pad;
-            var outerMaxZ = maxZ + t + pad;
+            var y0 = -0.01f;
+            var y1 = height;
+            var outerMinX = minX - t;
+            var outerMaxX = maxX + t;
+            var outerMaxZ = maxZ + t;
+            const float seam = 0.002f;
 
-            // Outer plinth flange (hollow ring) — box sits on the table with a clear footprint.
-            AppendBox(verts, tris, outerMinX, outerMaxX, -0.002f, skirtH, outerMinZ, minZ - t); // South flange
-            AppendBox(verts, tris, outerMinX, outerMaxX, -0.002f, skirtH, maxZ + t, outerMaxZ); // North flange
-            AppendBox(verts, tris, outerMinX, minX - t, -0.002f, skirtH, minZ - t, maxZ + t); // West flange
-            AppendBox(verts, tris, maxX + t, outerMaxX, -0.002f, skirtH, minZ - t, maxZ + t); // East flange
-
-            // Four walls meeting at corners (S/N full width, W/E between).
-            AppendBox(verts, tris, minX - t, maxX + t, 0f, height, minZ - t, minZ); // South
-            AppendBox(verts, tris, minX - t, maxX + t, 0f, height, maxZ, maxZ + t); // North
-            AppendBox(verts, tris, minX - t, minX, 0f, height, minZ, maxZ); // West
-            AppendBox(verts, tris, maxX, maxX + t, 0f, height, minZ, maxZ); // East
+            AppendBox(verts, tris, outerMinX, outerMaxX, y0, y1, maxZ - seam, outerMaxZ); // North
+            AppendBox(verts, tris, outerMinX, minX + seam, y0, y1, minZ, maxZ); // West
+            AppendBox(verts, tris, maxX - seam, outerMaxX, y0, y1, minZ, maxZ); // East
 
             mesh.SetVertices(verts);
             mesh.SetTriangles(tris, 0);
@@ -553,10 +1059,10 @@ namespace Yahtzee.Core
             var y1 = height + 0.006f;
             var overhang = Mathf.Max(0.008f, lip * 0.35f);
 
-            AppendBox(verts, tris, minX - t - overhang, maxX + t + overhang, y0, y1, minZ - t - overhang, minZ + overhang); // South
+            // No south lip — keep shelf is the near board.
             AppendBox(verts, tris, minX - t - overhang, maxX + t + overhang, y0, y1, maxZ - overhang, maxZ + t + overhang); // North
-            AppendBox(verts, tris, minX - t - overhang, minX + overhang, y0, y1, minZ + overhang, maxZ - overhang); // West
-            AppendBox(verts, tris, maxX - overhang, maxX + t + overhang, y0, y1, minZ + overhang, maxZ - overhang); // East
+            AppendBox(verts, tris, minX - t - overhang, minX + overhang, y0, y1, minZ, maxZ - overhang); // West
+            AppendBox(verts, tris, maxX - overhang, maxX + t + overhang, y0, y1, minZ, maxZ - overhang); // East
 
             mesh.SetVertices(verts);
             mesh.SetTriangles(tris, 0);
@@ -575,6 +1081,7 @@ namespace Yahtzee.Core
             float z0,
             float z1)
         {
+            // Corner labels: *b = bottom y0, *t = top y1; Bl/Br/Tr/Tl in XZ.
             var blb = new Vector3(x0, y0, z0);
             var brb = new Vector3(x1, y0, z0);
             var trb = new Vector3(x1, y0, z1);
@@ -584,12 +1091,14 @@ namespace Yahtzee.Core
             var trt = new Vector3(x1, y1, z1);
             var tlt = new Vector3(x0, y1, z1);
 
-            AddQuad(verts, tris, blt, brt, trt, tlt); // top
-            AddQuad(verts, tris, blb, tlb, trb, brb); // bottom
-            AddQuad(verts, tris, blb, brb, brt, blt); // south
-            AddQuad(verts, tris, brb, trb, trt, brt); // east
-            AddQuad(verts, tris, trb, tlb, tlt, trt); // north
-            AddQuad(verts, tris, tlb, blb, blt, tlt); // west
+            // Winding must yield outward normals after RecalculateNormals — Lit wood
+            // culls / blacks out inverted tops and side faces (looks like paper strips).
+            AddQuad(verts, tris, blt, tlt, trt, brt); // +Y top
+            AddQuad(verts, tris, blb, brb, trb, tlb); // -Y bottom
+            AddQuad(verts, tris, blb, blt, brt, brb); // -Z south
+            AddQuad(verts, tris, brb, brt, trt, trb); // +X east
+            AddQuad(verts, tris, trb, trt, tlt, tlb); // +Z north
+            AddQuad(verts, tris, tlb, tlt, blt, blb); // -X west
         }
 
         private Mesh BuildNeonRimMesh(FloorQuad quad, Vector3 center, float height, float thickness, float bevel)
@@ -669,71 +1178,81 @@ namespace Yahtzee.Core
 
         private void BuildColliders(FloorQuad quad)
         {
-            var t = wallThickness;
-            var center = quad.Center;
-            var aabbMin = new Vector3(
-                Mathf.Min(Mathf.Min(quad.Bl.x, quad.Br.x), Mathf.Min(quad.Tr.x, quad.Tl.x)),
-                floorY,
-                Mathf.Min(Mathf.Min(quad.Bl.z, quad.Br.z), Mathf.Min(quad.Tr.z, quad.Tl.z)));
-            var aabbMax = new Vector3(
-                Mathf.Max(Mathf.Max(quad.Bl.x, quad.Br.x), Mathf.Max(quad.Tr.x, quad.Tl.x)),
-                floorY,
-                Mathf.Max(Mathf.Max(quad.Bl.z, quad.Br.z), Mathf.Max(quad.Tr.z, quad.Tl.z)));
+            var t = Mathf.Max(0.10f, wallThickness);
+            var guardH = Mathf.Max(WallHeight + 0.55f, containmentHeight);
 
+            // Playable floor + walls that sit OUTSIDE the pit so dice never spawn inside solids.
+            Vector3 floorMin;
+            Vector3 floorMax;
+            if (_authoredReady && TryGetAuthoredWorldBounds(out var authoredBounds))
+            {
+                var rim = Mathf.Max(0.08f, t * 0.9f);
+                floorMin = new Vector3(authoredBounds.min.x + rim, floorY, authoredBounds.min.z + rim);
+                floorMax = new Vector3(authoredBounds.max.x - rim, floorY, authoredBounds.max.z - rim);
+            }
+            else
+            {
+                var inset = Mathf.Max(0.04f, t);
+                var insetQuad = InsetQuad(quad, inset);
+                floorMin = new Vector3(
+                    Mathf.Min(Mathf.Min(insetQuad.Bl.x, insetQuad.Br.x), Mathf.Min(insetQuad.Tr.x, insetQuad.Tl.x)),
+                    floorY,
+                    Mathf.Min(Mathf.Min(insetQuad.Bl.z, insetQuad.Br.z), Mathf.Min(insetQuad.Tr.z, insetQuad.Tl.z)));
+                floorMax = new Vector3(
+                    Mathf.Max(Mathf.Max(insetQuad.Bl.x, insetQuad.Br.x), Mathf.Max(insetQuad.Tr.x, insetQuad.Tl.x)),
+                    floorY,
+                    Mathf.Max(Mathf.Max(insetQuad.Bl.z, insetQuad.Br.z), Mathf.Max(insetQuad.Tr.z, insetQuad.Tl.z)));
+            }
+
+            var floorCenter = (floorMin + floorMax) * 0.5f;
+            // Raise the collider to the recessed felt (not mesh bottom) so dice don't sink into wood/felt.
+            var feltY = _authoredReady
+                ? floorY + Mathf.Max(0.04f, WallHeight * 0.30f)
+                : floorY + 0.004f;
+            const float floorThickness = 0.08f;
             ConfigureBox(
                 _floorCollider,
-                new Vector3(center.x, floorY + 0.01f, center.z),
+                new Vector3(floorCenter.x, feltY - floorThickness * 0.5f, floorCenter.z),
                 Quaternion.identity,
-                new Vector3(aabbMax.x - aabbMin.x, 0.02f, aabbMax.z - aabbMin.z));
+                new Vector3(Mathf.Max(0.2f, floorMax.x - floorMin.x), floorThickness, Mathf.Max(0.2f, floorMax.z - floorMin.z)));
 
-            ConfigureEdgeCollider(_wallColliders[0], quad.Bl, quad.Br, t);
-            ConfigureEdgeCollider(_wallColliders[1], quad.Br, quad.Tr, t);
-            ConfigureEdgeCollider(_wallColliders[2], quad.Tr, quad.Tl, t);
-            ConfigureEdgeCollider(_wallColliders[3], quad.Tl, quad.Bl, t);
+            // Side rails only (N/W/E) + south at the keep pedestal outer edge. No ceiling lid —
+            // dice drop in from above.
+            var halfT = t * 0.5f;
+            // South (−Z): keep-pedestal outer face (dice stay on / above the shelf).
+            ConfigureAxisWall(_wallColliders[0],
+                new Vector3(floorCenter.x, floorY + guardH * 0.5f, floorMin.z - halfT),
+                new Vector3(floorMax.x - floorMin.x + t, guardH, t));
+            ConfigureAxisWall(_wallColliders[1], // East (+X)
+                new Vector3(floorMax.x + halfT, floorY + guardH * 0.5f, floorCenter.z),
+                new Vector3(t, guardH, floorMax.z - floorMin.z + t));
+            ConfigureAxisWall(_wallColliders[2], // North (+Z)
+                new Vector3(floorCenter.x, floorY + guardH * 0.5f, floorMax.z + halfT),
+                new Vector3(floorMax.x - floorMin.x + t, guardH, t));
+            ConfigureAxisWall(_wallColliders[3], // West (−X)
+                new Vector3(floorMin.x - halfT, floorY + guardH * 0.5f, floorCenter.z),
+                new Vector3(t, guardH, floorMax.z - floorMin.z + t));
 
-            var inner = InsetQuad(quad, t);
-            var lidMin = new Vector3(
-                Mathf.Min(Mathf.Min(inner.Bl.x, inner.Br.x), Mathf.Min(inner.Tr.x, inner.Tl.x)),
-                floorY + lidHeight,
-                Mathf.Min(Mathf.Min(inner.Bl.z, inner.Br.z), Mathf.Min(inner.Tr.z, inner.Tl.z)));
-            var lidMax = new Vector3(
-                Mathf.Max(Mathf.Max(inner.Bl.x, inner.Br.x), Mathf.Max(inner.Tr.x, inner.Tl.x)),
-                floorY + lidHeight,
-                Mathf.Max(Mathf.Max(inner.Bl.z, inner.Br.z), Mathf.Max(inner.Tr.z, inner.Tl.z)));
-            ConfigureBox(
-                _lidCollider,
-                new Vector3((lidMin.x + lidMax.x) * 0.5f, floorY + lidHeight, (lidMin.z + lidMax.z) * 0.5f),
-                Quaternion.identity,
-                new Vector3(Mathf.Max(0.2f, lidMax.x - lidMin.x), 0.08f, Mathf.Max(0.2f, lidMax.z - lidMin.z)));
-            _lidCollider.isTrigger = false;
-            _lidCollider.gameObject.layer = 2; // Ignore Raycast — keep dice in, never steal clicks
+            if (_lidCollider != null)
+            {
+                _lidCollider.enabled = false;
+                _lidCollider.gameObject.SetActive(false);
+            }
 
             ApplyPhysicsMaterial(_floorCollider);
             for (var i = 0; i < _wallColliders.Length; i++)
                 ApplyPhysicsMaterial(_wallColliders[i]);
-            ApplyPhysicsMaterial(_lidCollider);
         }
 
-        private void ConfigureEdgeCollider(BoxCollider box, Vector3 a, Vector3 b, float thickness)
+        private void ConfigureAxisWall(BoxCollider box, Vector3 worldCenter, Vector3 worldSize)
         {
             if (box == null)
                 return;
 
-            var delta = b - a;
-            delta.y = 0f;
-            var length = delta.magnitude;
-            if (length < 0.01f)
-            {
-                box.enabled = false;
-                return;
-            }
-
             box.enabled = true;
-            var along = delta / length;
-            var mid = (a + b) * 0.5f;
-            mid.y = floorY + wallHeight * 0.5f;
-            var rotation = Quaternion.LookRotation(along, Vector3.up);
-            ConfigureBox(box, mid, rotation, new Vector3(thickness, wallHeight, length));
+            box.isTrigger = false;
+            box.gameObject.layer = 2; // Ignore Raycast — contain dice, never steal clicks
+            ConfigureBox(box, worldCenter, Quaternion.identity, worldSize);
         }
 
         private static void ConfigureBox(BoxCollider box, Vector3 worldCenter, Quaternion worldRotation, Vector3 worldSize)
@@ -887,15 +1406,42 @@ namespace Yahtzee.Core
             if (skin != null && skin.skinId == "classic-clean")
                 skin.ApplyClassicCleanDefaults();
 
-            if (_floorMat == null)
-                _floorMat = CreateFlatMaterial("TrayFloorMat", skin.floorColor);
+            // Lit felt + wood so dice cast real soft shadows into the tray.
+            if (_floorMat == null || !IsLitMaterial(_floorMat))
+            {
+                if (_floorMat != null)
+                    DestroyImmediateSafe(_floorMat);
+                _floorMat = CreateLitMaterial(
+                    "TrayFloorMat",
+                    skin.floorColor,
+                    skin.floorSmoothness,
+                    0f,
+                    false,
+                    Color.black,
+                    0f);
+            }
             else
-                PaintFlat(_floorMat, skin.floorColor);
+            {
+                PaintMaterial(_floorMat, skin.floorColor, skin.floorSmoothness, 0f, false, Color.black, 0f);
+            }
 
-            if (_wallMat == null)
-                _wallMat = CreateFlatMaterial("TrayWallMat", skin.wallColor);
+            if (_wallMat == null || !IsLitMaterial(_wallMat))
+            {
+                if (_wallMat != null)
+                    DestroyImmediateSafe(_wallMat);
+                _wallMat = CreateLitMaterial(
+                    "TrayWallMat",
+                    skin.wallColor,
+                    skin.wallSmoothness,
+                    0.02f,
+                    false,
+                    Color.black,
+                    0f);
+            }
             else
-                PaintFlat(_wallMat, skin.wallColor);
+            {
+                PaintMaterial(_wallMat, skin.wallColor, skin.wallSmoothness, 0.02f, false, Color.black, 0f);
+            }
 
             if (_neonMat == null)
                 _neonMat = CreateFlatMaterial("TrayRimMat", skin.rimColor);
@@ -1033,6 +1579,28 @@ namespace Yahtzee.Core
             if (standard != null)
                 return standard;
             return Shader.Find("Sprites/Default");
+        }
+
+        private static bool IsLitMaterial(Material material)
+        {
+            if (material == null || material.shader == null)
+                return false;
+            var name = material.shader.name;
+            // "Unlit" contains the substring "Lit" — exclude it explicitly.
+            if (name.IndexOf("Unlit", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return false;
+            return name.IndexOf("Lit", System.StringComparison.OrdinalIgnoreCase) >= 0
+                   || name.IndexOf("Standard", System.StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static void DestroyImmediateSafe(Object target)
+        {
+            if (target == null)
+                return;
+            if (Application.isPlaying)
+                Object.Destroy(target);
+            else
+                Object.DestroyImmediate(target);
         }
 
         private void ReplaceMesh(ref Mesh slot, Mesh next, MeshFilter filter)

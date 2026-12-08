@@ -33,7 +33,7 @@ namespace Yahtzee.UI
             if (_list != null)
                 return;
 
-            UiFactory.CreateScreenHeader(transform, "Кастомизация", "Экипировка купленных скинов");
+            UiFactory.CreateScreenHeader(transform, GameText.Get("ui.menu.customization"), GameText.Get("ui.customization.subtitle"));
             _status = UiFactory.CreateLabel(transform, "Status", string.Empty, 24, TextAnchor.MiddleCenter);
             UiFactory.Place(_status.rectTransform, 0.08f, 0.82f, 0.92f, 0.9f);
 
@@ -43,7 +43,7 @@ namespace Yahtzee.UI
             _list = listObject.GetComponent<RectTransform>();
             UiFactory.Place(_list, 0.08f, 0.16f, 0.92f, 0.81f);
 
-            var back = UiFactory.CreateButton(transform, "Назад");
+            var back = UiFactory.CreateButton(transform, GameText.Get("ui.common.back"));
             UiFactory.StyleGlass(back);
             UiFactory.Place(back.GetComponent<RectTransform>(), 0.22f, 0.03f, 0.78f, 0.12f);
             back.onClick.AddListener(ReturnToMenu);
@@ -127,14 +127,12 @@ namespace Yahtzee.UI
                 var preview = SkinPreviewFactory.Create(row.transform, skin);
                 UiFactory.Place(preview.rectTransform, 0.02f, 0.12f, 0.22f, 0.88f);
 
-                var kind = skin.Kind == SkinType.TableBox ? "Коробка" : "Кубики";
+                var kind = GameText.Get(skin.Kind == SkinType.TableBox ? "ui.shop.kind_table" : "ui.shop.kind_dice");
                 var label = UiFactory.CreateLabel(row.transform, "Name", skin.Name + "\n" + kind, 22, TextAnchor.MiddleLeft);
                 UiFactory.Place(label.rectTransform, 0.24f, 0.08f, 0.62f, 0.92f);
-                var button = UiFactory.CreateButton(row.transform, skin.Equipped ? "Надето" : "Применить");
-                if (skin.Equipped)
-                    UiFactory.StyleAccent(button);
-                else
-                    UiFactory.StyleGlass(button);
+                var button = skin.Equipped
+                    ? UiFactory.CreatePrimaryButton(row.transform, GameText.Get("ui.customization.equipped"))
+                    : UiFactory.CreateButton(row.transform, GameText.Get("ui.customization.apply"));
                 UiFactory.Place(button.GetComponent<RectTransform>(), 0.64f, 0.15f, 0.98f, 0.85f);
                 button.interactable = !skin.Equipped;
                 var skinId = skin.Id;

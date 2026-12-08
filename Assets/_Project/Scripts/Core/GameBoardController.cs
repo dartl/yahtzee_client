@@ -164,10 +164,12 @@ namespace Yahtzee.Core
                 PlaceLegacyCubeFrame(camera, pit, planeY);
             }
 
-            // Keep UI-projected shelf for the pedestal (visible under the crate on screen).
+            // Keep bay replaces the crate's south rail (no separate Border_South wall).
             var thickness = Mathf.Max(0.08f, borderThickness);
             var height = VisualHeight();
             PlaceKeepPedestal(planeY, thickness, height);
+            if (tray != null)
+                SetBorderActive("Border_South", false);
             SetMarkerActive("PitFelt", false);
 
             _viewWidth = Screen.width;
@@ -184,7 +186,7 @@ namespace Yahtzee.Core
         }
 
         /// <summary>
-        /// Park the keep bay flush under the crate south lip (same width as the AABB tray).
+        /// Snap the keep bay flush to the crate south lip — it is the south board of the crate.
         /// </summary>
         /// <param name="shelfHeightNorm">Normalized screen height of the keep band (fallback depth).</param>
         public void AlignKeepBayToTray(float shelfHeightNorm)
@@ -197,6 +199,7 @@ namespace Yahtzee.Core
             AlignPhysicsToTray(planeY, shelfHeightNorm);
             var thickness = Mathf.Max(0.08f, borderThickness);
             PlaceKeepPedestal(planeY, thickness, VisualHeight());
+            SetBorderActive("Border_South", false);
             _layoutRevision++;
         }
 
@@ -209,20 +212,35 @@ namespace Yahtzee.Core
             for (var i = 0; i < 4; i++)
                 _pitCorners[i].y = planeY;
 
-            // After yaw=0 + AABB tray, X edges are shared; depth from UI shelf band.
-            var trayWidth = Mathf.Abs(_pitCorners[Br].x - _pitCorners[Bl].x);
-            var trayDepth = Mathf.Abs(_pitCorners[Tl].z - _pitCorners[Bl].z);
-            var shelfDepth = Mathf.Clamp(
-                trayDepth * Mathf.Clamp(shelfHeightNorm / 0.55f, 0.18f, 0.42f),
-                0.14f,
-                Mathf.Max(0.16f, trayWidth * 0.28f));
+            // Keep bay is the south band inside the crate (not a separate pedestal below it).
+            var outer = new Vector3[4];
+            if (tray.TryGetOuterCorners(outer))
+            {
+                for (var i = 0; i < 4; i++)
+                    outer[i].y = planeY;
+                _shelfCorners[Tl] = _pitCorners[Bl];
+                _shelfCorners[Tr] = _pitCorners[Br];
+                _shelfCorners[Bl] = outer[Bl];
+                _shelfCorners[Br] = outer[Br];
+            }
+            else
+            {
+                var trayWidth = Mathf.Abs(_pitCorners[Br].x - _pitCorners[Bl].x);
+                var trayDepth = Mathf.Abs(_pitCorners[Tl].z - _pitCorners[Bl].z);
+                var shelfDepth = Mathf.Clamp(
+                    trayDepth * Mathf.Clamp(shelfHeightNorm / 0.55f, 0.18f, 0.42f),
+                    0.14f,
+                    Mathf.Max(0.16f, trayWidth * 0.28f));
+                _shelfCorners[Tl] = _pitCorners[Bl];
+                _shelfCorners[Tr] = _pitCorners[Br];
+                _shelfCorners[Bl] = new Vector3(_pitCorners[Bl].x, planeY, _pitCorners[Bl].z - shelfDepth);
+                _shelfCorners[Br] = new Vector3(_pitCorners[Br].x, planeY, _pitCorners[Br].z - shelfDepth);
+            }
 
-            _shelfCorners[Tl] = _pitCorners[Bl];
-            _shelfCorners[Tr] = _pitCorners[Br];
-            _shelfCorners[Bl] = new Vector3(_pitCorners[Bl].x, planeY, _pitCorners[Bl].z - shelfDepth);
-            _shelfCorners[Br] = new Vector3(_pitCorners[Br].x, planeY, _pitCorners[Br].z - shelfDepth);
             _shelfCorners[Tl].y = planeY;
             _shelfCorners[Tr].y = planeY;
+            _shelfCorners[Bl].y = planeY;
+            _shelfCorners[Br].y = planeY;
 
             CachePitBounds();
             _hasPit = (_pitMaxX - _pitMinX) > 0.25f && (_pitMaxZ - _pitMinZ) > 0.25f;
@@ -231,10 +249,31 @@ namespace Yahtzee.Core
         private ProceduralDiceTray EnsureProceduralTray()
         {
             if (_proceduralTray == null)
-            {
                 _proceduralTray = GetComponent<ProceduralDiceTray>();
-                if (_proceduralTray == null)
+
+            if (_proceduralTray == null)
+                _proceduralTray = GetComponentInChildren<ProceduralDiceTray>(true);
+
+            if (_proceduralTray == null)
+            {
+                // Prefer skinnable tray prefab (Assets/Prefabs/UI/World/DiceTray_Classic).
+                var catalog = Yahtzee.UI.UiPrefabCatalog.Active;
+                var trayPrefab = catalog != null ? catalog.diceTrayClassic : null;
+                if (trayPrefab != null)
+                {
+                    var instance = Object.Instantiate(trayPrefab, transform, false);
+                    instance.name = "DiceTray_Classic";
+                    instance.transform.localPosition = Vector3.zero;
+                    instance.transform.localRotation = Quaternion.identity;
+                    instance.transform.localScale = Vector3.one;
+                    _proceduralTray = instance.GetComponent<ProceduralDiceTray>();
+                    if (_proceduralTray == null)
+                        _proceduralTray = instance.AddComponent<ProceduralDiceTray>();
+                }
+                else
+                {
                     _proceduralTray = gameObject.AddComponent<ProceduralDiceTray>();
+                }
             }
 
             HideLegacyBorderVisuals();
@@ -480,31 +519,39 @@ namespace Yahtzee.Core
                 return;
             }
 
-            // Pedestal centered under the throw crate (same width span).
-            var pedestalHeight = 0.07f;
-            var surfaceY = planeY + pedestalHeight;
+            // Keep bay IS the crate's south rail — same wood height/width as N/W/E boards.
+            var tray = EnsureProceduralTray();
+            var railH = tray != null ? tray.WallHeight : Mathf.Max(0.14f, outerRailHeight);
+            var railT = tray != null ? tray.WallThickness : Mathf.Max(0.08f, thickness);
+            var surfaceY = planeY + railH;
             var midX = (shelfMinX + shelfMaxX) * 0.5f;
             var midZ = (shelfMinZ + shelfMaxZ) * 0.5f;
-            var platformWidth = Mathf.Max(0.5f, width * 0.92f);
-            var platformDepth = Mathf.Max(0.14f, depth * 0.88f);
+            // Exact keep-band footprint: same outer width as N/W/E, depth = shelf band only.
+            var platformWidth = Mathf.Max(0.5f, width + railT * 2f);
+            var platformDepth = Mathf.Max(0.14f, depth);
             var slotSpan = platformWidth / KeepSlotCount;
             var slotOriginX = midX - platformWidth * 0.5f;
-            for (var index = 0; index < KeepSlotCount; index++)
+            var usedAuthoredSlots = tray != null && tray.TryGetAuthoredKeepSlots(_keepSlots);
+            if (!usedAuthoredSlots)
             {
-                _keepSlots[index] = new Vector3(
-                    slotOriginX + slotSpan * (index + 0.5f),
-                    surfaceY,
-                    midZ);
+                for (var index = 0; index < KeepSlotCount; index++)
+                {
+                    _keepSlots[index] = new Vector3(
+                        slotOriginX + slotSpan * (index + 0.5f),
+                        surfaceY,
+                        midZ);
+                }
             }
 
             var frameCenter = (
                 _pitCorners[Tl] + _pitCorners[Tr] + _shelfCorners[Bl] + _shelfCorners[Br]) * 0.25f;
+            // Invisible physics only — authored model (or KeepPlatform) is the visible south board.
             PlaceEdgeWall(
                 "Border_Shelf",
                 _shelfCorners[Tl],
                 _shelfCorners[Tr],
-                pedestalHeight,
-                Mathf.Max(0.04f, thickness * 0.35f),
+                railH,
+                Mathf.Max(railT, platformDepth * 0.85f),
                 frameCenter,
                 0.5f);
             var shelfRail = transform.Find("Border_Shelf");
@@ -517,8 +564,27 @@ namespace Yahtzee.Core
             PlaceShelfGate(planeY, gateMid, gateDelta.magnitude, gateDelta.normalized);
 
             SetMarkerActive("KeepTray", false);
-            PlaceKeepPlatform(surfaceY, midX, midZ, platformWidth, platformDepth, pedestalHeight);
-            PlaceKeepNests(surfaceY, platformDepth, slotSpan);
+            if (usedAuthoredSlots)
+            {
+                // Blender tray already includes the keep shelf + nests.
+                SetMarkerActive("KeepPlatform", false);
+                SetMarkerActive("KeepPlatformGlow", false);
+                SetMarkerActive("KeepFrame_S", false);
+                SetMarkerActive("KeepFrame_N", false);
+                SetMarkerActive("KeepFrame_W", false);
+                SetMarkerActive("KeepFrame_E", false);
+                for (var index = 0; index < KeepSlotCount; index++)
+                {
+                    SetMarkerActive("KeepNest_" + index, false);
+                    SetMarkerActive("KeepWell_" + index, false);
+                }
+            }
+            else
+            {
+                PlaceKeepPlatform(surfaceY, midX, midZ, platformWidth, platformDepth, railH);
+                PlaceKeepNests(surfaceY, platformDepth, slotSpan);
+            }
+
             _hasShelf = true;
         }
 
@@ -543,30 +609,28 @@ namespace Yahtzee.Core
 
         private void PlaceKeepPlatform(float surfaceY, float midX, float midZ, float width, float depth, float height)
         {
-            var h = Mathf.Max(0.06f, height);
-            var rimT = 0.032f;
-            var wallY = surfaceY - h * 0.5f;
-            var deckH = Mathf.Max(0.02f, h * 0.35f);
+            var h = Mathf.Max(0.12f, height);
 
-            // Soft white deck inset inside the slate frame (same fill as the throw crate).
-            var platform = EnsureMarker("KeepPlatform", PrimitiveType.Cube, KeepPlatformMaterial());
+            // One closed wood parallelepiped = the crate's south board + keep bay top.
+            var platform = EnsureMarker("KeepPlatform", PrimitiveType.Cube, KeepGlowMaterial());
+            var renderer = platform.GetComponent<MeshRenderer>();
+            if (renderer != null)
+            {
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                renderer.receiveShadows = true;
+            }
+
             FitMarker(
                 platform,
-                new Vector3(midX, surfaceY - deckH * 0.5f, midZ),
-                new Vector3(Mathf.Max(0.2f, width - rimT * 2.2f), deckH, Mathf.Max(0.08f, depth - rimT * 2.2f)));
+                new Vector3(midX, surfaceY - h * 0.5f, midZ),
+                new Vector3(Mathf.Max(0.35f, width), h, Mathf.Max(0.14f, depth)));
 
-            // Outer slate plinth under the bay.
-            var plinth = EnsureMarker("KeepPlatformGlow", PrimitiveType.Cube, KeepGlowMaterial());
-            FitMarker(
-                plinth,
-                new Vector3(midX, surfaceY - h + 0.012f, midZ),
-                new Vector3(width + 0.024f, 0.024f, depth + 0.024f));
-
-            // Full-height slate frame — mini-box matching the throw crate.
-            PlaceKeepFrameWall("KeepFrame_S", midX, wallY, midZ - depth * 0.5f + rimT * 0.5f, width, h, rimT);
-            PlaceKeepFrameWall("KeepFrame_N", midX, wallY, midZ + depth * 0.5f - rimT * 0.5f, width, h, rimT);
-            PlaceKeepFrameWall("KeepFrame_W", midX - width * 0.5f + rimT * 0.5f, wallY, midZ, rimT, h, depth - rimT * 2f);
-            PlaceKeepFrameWall("KeepFrame_E", midX + width * 0.5f - rimT * 0.5f, wallY, midZ, rimT, h, depth - rimT * 2f);
+            // Extra frame pieces are redundant — W/E/N rails come from ProceduralDiceTray.
+            SetMarkerActive("KeepPlatformGlow", false);
+            SetMarkerActive("KeepFrame_S", false);
+            SetMarkerActive("KeepFrame_N", false);
+            SetMarkerActive("KeepFrame_W", false);
+            SetMarkerActive("KeepFrame_E", false);
         }
 
         private void PlaceKeepFrameWall(string markerName, float x, float y, float z, float sizeX, float sizeY, float sizeZ)

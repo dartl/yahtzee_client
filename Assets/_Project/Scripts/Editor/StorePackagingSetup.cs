@@ -3,6 +3,7 @@ using System.IO;
 using UnityEditor;
 using UnityEngine;
 using Yahtzee.Core;
+using Yahtzee.UI;
 
 namespace Yahtzee.Editor
 {
@@ -93,6 +94,28 @@ namespace Yahtzee.Editor
             Debug.Log(production
                 ? "Editor now uses production API/Reverb/privacy URLs."
                 : "Editor now uses development (yahtzee.local) endpoints.");
+        }
+    }
+
+    /// <summary>
+    /// Clears uGUI Selectable registry before Play Mode enter/exit to avoid OnDisable IndexOutOfRange.
+    /// </summary>
+    [InitializeOnLoad]
+    internal static class SelectableRegistryGuard
+    {
+        static SelectableRegistryGuard()
+        {
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+        }
+
+        private static void OnPlayModeStateChanged(PlayModeStateChange state)
+        {
+            if (state == PlayModeStateChange.ExitingEditMode
+                || state == PlayModeStateChange.ExitingPlayMode)
+            {
+                UiFactory.NeutralizeSelectableRegistry();
+            }
         }
     }
 }

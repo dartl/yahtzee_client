@@ -4,15 +4,15 @@ using UnityEngine.Rendering;
 namespace Yahtzee.Core
 {
     /// <summary>
-    /// Classic Clean ivory die + flat dark pips (optional red ace). No emission glow.
-    /// Does not alter transform scale — DicePhysicsController owns world/held scale.
+    /// Classic ivory die: clear cube faces + flat pips. Physics uses BoxCollider
+    /// (reliable PhysX) so throws actually fall into the tray.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class ProceduralDiceVisual : MonoBehaviour
     {
         private const float PipDiameter = 0.16f;
         private const float PipHeight = 0.006f;
-        private const float PipLift = 0.502f;
+        private const float PipLift = 0.501f;
 
         private static Material _bodyMat;
         private static Material _pipMat;
@@ -29,6 +29,28 @@ namespace Yahtzee.Core
             if (visual == null)
                 visual = die.AddComponent<ProceduralDiceVisual>();
             visual.Apply();
+            EnsureBoxCollider(die);
+        }
+
+        public static void EnsureBoxCollider(GameObject die)
+        {
+            if (die == null)
+                return;
+
+            // MeshCollider from the beveled experiment broke throws (dice hung mid-air).
+            var meshes = die.GetComponents<MeshCollider>();
+            for (var i = 0; i < meshes.Length; i++)
+            {
+                if (meshes[i] != null)
+                    Object.DestroyImmediate(meshes[i]);
+            }
+
+            var box = die.GetComponent<BoxCollider>();
+            if (box == null)
+                box = die.AddComponent<BoxCollider>();
+            box.size = Vector3.one;
+            box.center = Vector3.zero;
+            box.enabled = true;
         }
 
         public void Apply()
@@ -186,13 +208,8 @@ namespace Yahtzee.Core
                 return;
 
             var temp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            var filter = temp.GetComponent<MeshFilter>();
-            _cubeMesh = UnityEngine.Object.Instantiate(filter.sharedMesh);
-            _cubeMesh.name = "DieCubeMesh";
-            if (Application.isPlaying)
-                UnityEngine.Object.Destroy(temp);
-            else
-                UnityEngine.Object.DestroyImmediate(temp);
+            _cubeMesh = temp.GetComponent<MeshFilter>().sharedMesh;
+            DestroySafe(temp);
         }
 
         private static Material CreateLit(
@@ -259,14 +276,14 @@ namespace Yahtzee.Core
                 mat.SetColor("_EmissionColor", emissionColor * emissionIntensity);
         }
 
-        private static void DestroySafe(UnityEngine.Object obj)
+        private static void DestroySafe(Object obj)
         {
             if (obj == null)
                 return;
             if (Application.isPlaying)
-                UnityEngine.Object.Destroy(obj);
+                Object.Destroy(obj);
             else
-                UnityEngine.Object.DestroyImmediate(obj);
+                Object.DestroyImmediate(obj);
         }
     }
 }

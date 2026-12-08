@@ -44,8 +44,20 @@ namespace Yahtzee.UI
             {
                 if (_active != null)
                     StopCoroutine(_active);
+                // Always animate toward identity — never accumulate scale if interrupted/restarted.
                 transform.localScale = Vector3.one * 0.86f;
                 _active = StartCoroutine(PopRoutine(transform, seconds));
+            }
+
+            private void OnDisable()
+            {
+                if (_active != null)
+                {
+                    StopCoroutine(_active);
+                    _active = null;
+                }
+
+                transform.localScale = Vector3.one;
             }
 
             private static IEnumerator PunchRoutine(Transform target, float scale, float seconds)

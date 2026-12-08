@@ -1,0 +1,54 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7fb71401912308249905d8bf99029e41, type: 3}
+  m_Name: UiPrefabCatalog
+  m_EditorClassIdentifier: Assembly-CSharp::Yahtzee.UI.UiPrefabCatalog
+  btnPrimary: {fileID: 3234296500052864370, guid: 99750318e3d6f784d9ce8026a1237b10, type: 3}
+  btnSecondary: {fileID: 5125522985434088528, guid: 336017aaff28a534e8c8c9493478793c, type: 3}
+  btnDestructive: {fileID: 5535966127394492749, guid: 65b6d4fee3c23d34cbfe26f39fd579fa, type: 3}
+  btnCommit: {fileID: 3007270265048046432, guid: 1b723f704d5011043806d8c69951f37a, type: 3}
+  btnHome: {fileID: 4710187793052382325, guid: 41b64ce9f479fb540bcc3065308aefb5, type: 3}
+  btnRoll: {fileID: 3474174966279210866, guid: da1b732afda95bd4b892528afc4f63ea, type: 3}
+  btnMenuRow: {fileID: 5427997522843560219, guid: 84b92aaf57770af479cb12e7bc2b9794, type: 3}
+  btnMenuTile: {fileID: 2808263138605417186, guid: 8befabb5704037242b7dd4e090f0ffcf, type: 3}
+  btnCoinsPlus: {fileID: 4914409168247401464, guid: edc581b54656b544e94e9827f474a8ec, type: 3}
+  labelTmp: {fileID: 6581640891568428340, guid: 6d6a53b837b72d54fb70e55dcc02d8f5, type: 3}
+  badgeScore: {fileID: 6192021122113215611, guid: 3e8b4fb7e47d21146b6d86b8d50d552c, type: 3}
+  btnModeCardPrimary: {fileID: 1987809790176042501, guid: 34806c468fea8df4da030710fd09a254, type: 3}
+  btnModeCardSecondary: {fileID: 116644640874014077, guid: 593b835423953864a9dc663a1e77fff9, type: 3}
+  btnModeNavRow: {fileID: 5535764760653247173, guid: 5b3db8002e67d3e4ca14e19ea0648dcb, type: 3}
+  btnModeTutorial: {fileID: 1895455184767400448, guid: cc70fda3c4b03ab48a41cea04aee110a, type: 3}
+  btnModeBackOutline: {fileID: 2206797185901782593, guid: 6a9eb16136f1cc747bb8f24467d9c671, type: 3}
+  scoreCell: {fileID: 5683914991889702684, guid: a002e0395ccb7144f82a17b3ed103a94, type: 3}
+  playerChip: {fileID: 6150856572465364531, guid: d3a3d7a04aaf71a4aba32012a91e0982, type: 3}
+  playerScoreStrip: {fileID: 1561558989313539869, guid: dbd1b6297ad96004883d6009c43ad380, type: 3}
+  gameplayHeader: {fileID: 6493411301020721915, guid: 4a6415a0bcccd604a80b52a1563bee3b, type: 3}
+  gameplayFooter: {fileID: 6867319119045997298, guid: b6017c82b3fa2b5409da2f933925bd97, type: 3}
+  scorecard: {fileID: 7971075398701730633, guid: 374b40b6935affc40a86416a4e7d0b46, type: 3}
+  overlayCard: {fileID: 5956937443876812145, guid: 0e7e1a47973e5c64798694348f3ce0cf, type: 3}
+  overlayConnection: {fileID: 5677128267697318006, guid: 15475dfc94484be4288062198226915c, type: 3}
+  botDifficultyModal: {fileID: 1084531287525702610, guid: 1da939578563ebf44ae2dd5c1770cd40, type: 3}
+  screenMainMenu: {fileID: 6972139183452767889, guid: 132c543c2a076684db7c2919f736894a, type: 3}
+  screenOnlineMenu: {fileID: 7069633707740621362, guid: 7b0271c1fd27c5d4c88b4f08f938001c, type: 3}
+  screenOfflineMenu: {fileID: 3415657297764432835, guid: 9094d33a0922c3045a603b3aabdc365b, type: 3}
+  screenMatchmaking: {fileID: 5905272830459436686, guid: f3e8adbe2038a5b4c83b5737feb9dbc6, type: 3}
+  screenCustomLobby: {fileID: 3418064310218725739, guid: 1845eece666c896478541095f1ef99cd, type: 3}
+  screenLobbyList: {fileID: 5898881767016756036, guid: 9c2bc1ae27ce4f94c9edc8148882de79, type: 3}
+  screenLocalNetwork: {fileID: 3672342705020515593, guid: 4da6c4f023e881d47a3da4fa7c03b332, type: 3}
+  screenGameplay: {fileID: 7636557511469010059, guid: 52a187a1c7c670e489526af7c8e41f00, type: 3}
+  screenMatchResults: {fileID: 2503494957569380695, guid: a208d3653b2ed05458071e9bca6c576a, type: 3}
+  screenSettings: {fileID: 4740837332134708614, guid: 85dab7a8f4c2d874394674da2a80cbc9, type: 3}
+  screenLeaderboard: {fileID: 3711494000294950416, guid: b549681f8a341aa4ea29c0e629b19fcd, type: 3}
+  screenShop: {fileID: 7073111567545796873, guid: 6cf6c69558b8cf64685328102cfae82c, type: 3}
+  screenCustomization: {fileID: 7831903830540538339, guid: f69ee6cf006a74b4aae1f1b895beae88, type: 3}
+  screenBannedOverlay: {fileID: 2751903592175893111, guid: 5f91f937d1e92154db298642e6ef5fdc, type: 3}
+  diceTrayClassic: {fileID: 6963120762674104264, guid: e781f0154d433024d8e59c591bfa1bb8, type: 3}

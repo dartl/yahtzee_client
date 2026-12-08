@@ -22,7 +22,9 @@ namespace Yahtzee.UI
         public Button rowButton;
         public Image rowBackground;
         public Image valuePlate;
+        public Image categoryIcon;
         public TextMeshProUGUI scoreValueText;
+        public TextMeshProUGUI nameLabel;
         public int stripe;
         public bool settledVisual;
     }
@@ -35,19 +37,24 @@ namespace Yahtzee.UI
 
         private static Color CommittedScoreColor => UIThemeConfig.ScoreCommitted;
         private static Color HintScoreColor => UIThemeConfig.ScoreHint;
-        private static Color SheetBodyColor => UIThemeConfig.PanelBgSolid;
+        private static Color SheetBodyColor => UIThemeConfig.PanelBgSolid; // #F4F2EE
         private static Color StripTrayColor => UIThemeConfig.PanelBg;
-        private static Color RowStripeA => UIThemeConfig.RowA;
+        private static Color RowStripeA => UIThemeConfig.RowA;             // #FBF9F7
         private static Color RowStripeB => UIThemeConfig.RowB;
-        private static Color RowCommittedColor => UIThemeConfig.RowCommitted;
-        private static Color RowSelectedColor => UIThemeConfig.RowSelected;
+        private static Color RowCommittedColor => UIThemeConfig.RowCommitted; // #C9CCF6
+        private static Color RowSelectedColor => UIThemeConfig.RowSelected;   // #FDEBD9
         private static Color RowTutorialColor => UIThemeConfig.RowHint;
         private static Color StatChipColor => UIThemeConfig.CardBg;
+        private static Color ScoreIdleColor => new Color(0.612f, 0.639f, 0.686f, 1f); // #9CA3AF
+        private static readonly Color RollDisabledFace = new Color(0.612f, 0.639f, 0.686f, 1f); // #9CA3AF
+        private static readonly Color RollDisabledDepth = new Color(0.420f, 0.447f, 0.502f, 1f); // #6B7280
+        private static readonly Color RollDisabledLabel = new Color(1f, 1f, 1f, 0.88f);
+        private static readonly Color RollDisabledIcon = new Color(1f, 1f, 1f, 0.65f);
 
         public override ScreenType Type => ScreenType.Gameplay;
 
         [SerializeField] private Button rollDiceButton;
-        [SerializeField] private Text rollsLeftText;
+        [SerializeField] private TextMeshProUGUI rollsLeftText;
         [SerializeField] private TextMeshProUGUI upperScoreText;
         [SerializeField] private TextMeshProUGUI upperBonusText;
         [SerializeField] private TextMeshProUGUI totalScoreText;
@@ -77,26 +84,41 @@ namespace Yahtzee.UI
         private YahtzeeCategory _selectedCategory;
         private Button _commitButton;
         private RectTransform _commitRect;
-        private Text _commitLabel;
+        private TextMeshProUGUI _commitLabel;
         private int _seenMatchId;
         private RectTransform _sheetRect;
         private Image _sheetImage;
         private RectTransform _rollRect;
-        private Text _opponentTurnLabel;
+        private TextMeshProUGUI _opponentTurnLabel;
         private static bool _pendingBotChoice;
         private bool _tutorial;
         private int _tutorialStep;
         private int _tutorialRollIndex;
         private GameObject _tutorialBanner;
-        private Text _tutorialTitle;
-        private Text _tutorialBody;
+        private TextMeshProUGUI _tutorialTitle;
+        private TextMeshProUGUI _tutorialBody;
         private GameObject _difficultyRoot;
         private Button _closeToMenuButton;
+        private Image _homeIcon;
+        private TextMeshProUGUI _rollCaptionTmp;
+        private TextMeshProUGUI _rollsBadgeTmp;
         private GameObject _resignRoot;
         private bool _resigning;
         private RectTransform _scoreStripRect;
         private Image _scoreStripTray;
         private PlayerScoreStrip _scoreStrip;
+        private RectTransform _appRect;
+        private RectTransform _footerRect;
+        private RectTransform _boardSpacerRect;
+        private RectTransform _pageFillTop;
+        private RectTransform _pageFillBottom;
+        private RectTransform _pageFillLeft;
+        private RectTransform _pageFillRight;
+        private RectTransform _pageFillFade;
+        private static Sprite _pageFadeSprite;
+        private static Sprite _pageFadeLeftSprite;
+        private static Sprite _pageFadeRightSprite;
+        private static Sprite _pageFadeUpSprite;
         private float _playLeft = 0.035f;
         private float _playRight = 0.965f;
         private TrayUIBinder _trayBinder;
@@ -104,6 +126,9 @@ namespace Yahtzee.UI
         private int _trackedCount;
         private int? _currentTurnUserId;
         private bool _layoutLandscape;
+        private bool _pilotVisualV2;
+        private bool _pilotVisualV3;
+        private bool _figmaGameV1;
         private bool _layoutGuard;
         private bool _layoutQueued;
         private bool _zonesQueued;
@@ -115,16 +140,20 @@ namespace Yahtzee.UI
         private int _seenBluetoothSession = -1;
         private bool _handoffReturnsToMenu;
         private GameObject _handoffRoot;
-        private Text _handoffLabel;
-        private Text _handoffButtonLabel;
+        private TextMeshProUGUI _handoffLabel;
+        private TextMeshProUGUI _handoffButtonLabel;
         private GameObject _decisionRoot;
-        private Text _decisionLabel;
+        private TextMeshProUGUI _decisionLabel;
         private GameObject _absenceRoot;
-        private Text _absenceLabel;
+        private TextMeshProUGUI _absenceLabel;
         private int _clockGeneration;
         private int _clockShown = -1;
+        private bool _localClockFallbackArmed;
         private bool _expireSent;
         private bool _turnWarningSent;
+#if UNITY_EDITOR
+        /// <summary>Offline-vs-bot header demo: independent of server turn clock / expire.</summary>
+#endif
         private int _graceGeneration;
         private bool _waitingDisconnect;
         private string _matchType;
@@ -151,6 +180,8 @@ namespace Yahtzee.UI
             rect.offsetMax = Vector2.zero;
             rect.localScale = Vector3.one;
 
+            // Keep Screen_Gameplay Image disabled so the world-space tray shows through BoardSpacer.
+            // Page fill bands (not this root Image) paint Figma #FFFFFF behind chips/scorecard.
             var rootImage = GetComponent<Image>();
             if (rootImage != null)
             {
@@ -158,75 +189,187 @@ namespace Yahtzee.UI
                 rootImage.raycastTarget = false;
             }
 
-            if (rollDiceButton != null && scoreRows != null && scoreRows.Count >= 13)
+            ApplyGameplayClearColor();
+            NeonVisualBootstrap.Ensure();
+
+            // Set Pilot canvas reference before building so caption sizes resolve correctly.
+            FitGameplayCanvas(GetComponentInParent<Canvas>());
+            EnsureDicePhysics();
+            BuildOrBindPilotApp();
+            EnsureOpponentTurnLabel();
+            EnsureHandoffOverlay();
+            EnsureSessionButtons();
+            ApplyPlatformLayout();
+        }
+
+        /// <summary>
+        /// Prefab rebuilds of Screen_Gameplay can clear the Inspector reference.
+        /// Rebind from the scene so rolls keep working.
+        /// </summary>
+        private void EnsureDicePhysics()
+        {
+            if (dicePhysics != null)
+                return;
+
+            dicePhysics = FindFirstObjectByType<DicePhysicsController>();
+            if (dicePhysics == null)
+                Debug.LogError("GameplayScreen: DicePhysicsController not found in the scene.");
+        }
+
+        /// <summary>
+        /// UX Pilot App tree: Header → Scorecard → BoardSpacer → Footer.
+        /// All labels TMP, interactive nodes are Buttons with clear names.
+        /// </summary>
+        private void BuildOrBindPilotApp()
+        {
+            var app = transform.Find("App") as RectTransform;
+            // Rebuild if missing tree OR leftover oversized layout from old PilotPx×(1080/375) bake.
+            var existingFooterLe = app != null
+                ? app.Find("Footer")?.GetComponent<LayoutElement>()
+                : null;
+            // Force rebuild when Figma Desktop «Yadzy - Game» tokens change.
+            var needsRebuild = app == null
+                               || rollDiceButton == null
+                               || scoreRows == null
+                               || scoreRows.Count < 13
+                               || transform.Find("App/Header") == null
+                               || transform.Find("App/Scorecard") == null
+                               || transform.Find("App/Footer") == null
+                               || (existingFooterLe != null &&
+                                   (existingFooterLe.preferredHeight > 80f
+                                    || existingFooterLe.preferredHeight < 58f))
+                               || transform.Find("App/Footer/BtnHome/IconHome") == null
+                               || !_pilotVisualV2
+                               || !_pilotVisualV3
+                               || !_figmaGameV1;
+
+            if (!needsRebuild)
             {
-                _sheetRect = _sheetRect != null ? _sheetRect : transform.Find("ScoreSheet") as RectTransform;
-                _sheetImage = _sheetRect != null ? _sheetRect.GetComponent<Image>() : null;
-                _scoreStripRect = _scoreStripRect != null ? _scoreStripRect : transform.Find("ScoreStrip") as RectTransform;
-                _scoreStripTray = _scoreStripRect != null ? _scoreStripRect.GetComponent<Image>() : null;
-                _scoreStrip = _scoreStripRect != null ? _scoreStripRect.GetComponent<PlayerScoreStrip>() : null;
+                BindPilotAppRefs(app);
                 StyleOpaqueHudPanels();
                 StripScoreSheetExtras();
                 RestyleScoreValueCells();
-                EnsureOpponentTurnLabel();
-                EnsureSessionButtons();
+                EnsurePilotScoreRows();
+                StyleRollButtonChrome();
+                StripLegacyUiText(transform);
+                _figmaGameV1 = true;
                 return;
             }
 
-            var sheet = new GameObject("ScoreSheet", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup));
-            sheet.layer = gameObject.layer;
-            sheet.transform.SetParent(transform, false);
-            _sheetImage = sheet.GetComponent<Image>();
-            _sheetImage.sprite = UiFactory.SolidSprite;
-            _sheetImage.type = Image.Type.Simple;
+            DestroyHudChild("App");
+            DestroyHudChild("ScoreSheet");
+            DestroyHudChild("ScoreStrip");
+            DestroyHudChild("Перебросить");
+            DestroyHudChild("Button");
+            DestroyHudChild("OpponentTurn");
+            if (rollDiceButton != null && rollDiceButton.transform.parent == transform)
+            {
+                UiFactory.DestroyUiObject(rollDiceButton.gameObject);
+                rollDiceButton = null;
+            }
+
+            if (_closeToMenuButton != null && _closeToMenuButton.transform.parent == transform)
+            {
+                UiFactory.DestroyUiObject(_closeToMenuButton.gameObject);
+                _closeToMenuButton = null;
+                _homeIcon = null;
+            }
+
+            scoreRows = new List<ScoreRowUI>(13);
+            _rowsBound = false;
+            CategoryIcons.Clear();
+            _categoryIconsWarmed = false;
+
+            var appGo = new GameObject("App", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            appGo.layer = gameObject.layer;
+            appGo.transform.SetParent(transform, false);
+            _appRect = appGo.GetComponent<RectTransform>();
+            StretchFull(_appRect);
+            var appLayout = appGo.GetComponent<VerticalLayoutGroup>();
+            // Gameplay side gutters stay tighter than main-menu (5% + 20): Figma page pad 12 only.
+            // Figma Header→Scorecard gap is 8px on one #FFFFFF page. Keep that; do not
+            // insert a taller spacer that reads as a bright white stripe above the sheet.
+            appLayout.padding = new RectOffset(12, 12, 12, 12);
+            appLayout.spacing = UiFactory.PilotPx(8f);
+            appLayout.childAlignment = TextAnchor.UpperCenter;
+            appLayout.childControlWidth = true;
+            appLayout.childControlHeight = true;
+            appLayout.childForceExpandWidth = true;
+            appLayout.childForceExpandHeight = false;
+
+            // Header chips (prefab when catalog is wired)
+            var headerGo = UiFactory.CreateGameplayHeader(appGo.transform);
+            if (headerGo == null)
+            {
+                headerGo = new GameObject("Header", typeof(RectTransform), typeof(Image), typeof(PlayerScoreStrip), typeof(LayoutElement));
+                headerGo.layer = gameObject.layer;
+                headerGo.transform.SetParent(appGo.transform, false);
+            }
+
+            _scoreStripRect = headerGo.GetComponent<RectTransform>();
+            _scoreStripTray = headerGo.GetComponent<Image>() ?? headerGo.AddComponent<Image>();
+            _scoreStripTray.sprite = UiFactory.SolidSprite;
+            _scoreStripTray.color = new Color(1f, 1f, 1f, 0f);
+            _scoreStripTray.raycastTarget = false;
+            _scoreStrip = headerGo.GetComponent<PlayerScoreStrip>() ?? headerGo.AddComponent<PlayerScoreStrip>();
+            var headerLe = headerGo.GetComponent<LayoutElement>() ?? headerGo.AddComponent<LayoutElement>();
+            headerLe.minHeight = UiFactory.PilotPx(36f);
+            headerLe.preferredHeight = UiFactory.PilotPx(36f);
+            headerLe.flexibleHeight = 0f;
+
+            // Scorecard shell (prefab when catalog is wired)
+            var sheetGo = UiFactory.CreateScorecard(appGo.transform);
+            if (sheetGo == null)
+            {
+                sheetGo = new GameObject("Scorecard", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+                sheetGo.layer = gameObject.layer;
+                sheetGo.transform.SetParent(appGo.transform, false);
+            }
+
+            _sheetRect = sheetGo.GetComponent<RectTransform>();
+            _sheetImage = sheetGo.GetComponent<Image>() ?? sheetGo.AddComponent<Image>();
+            _sheetImage.sprite = UiFactory.PilotPanelSprite;
+            _sheetImage.type = Image.Type.Sliced;
             _sheetImage.color = SheetBodyColor;
             _sheetImage.raycastTarget = true;
-            var sheetRect = sheet.GetComponent<RectTransform>();
-            _sheetRect = sheetRect;
-            sheetRect.anchorMin = new Vector2(0f, 0.5f);
-            sheetRect.anchorMax = new Vector2(1f, 0.935f);
-            sheetRect.offsetMin = Vector2.zero;
-            sheetRect.offsetMax = Vector2.zero;
-            sheetRect.localScale = Vector3.one;
-
-            var sheetLayout = sheet.GetComponent<VerticalLayoutGroup>();
-            sheetLayout.padding = new RectOffset(10, 10, 8, 8);
-            sheetLayout.spacing = 5f;
+            ApplyScorecardBottomEdge(sheetGo);
+            var sheetLayout = sheetGo.GetComponent<VerticalLayoutGroup>() ?? sheetGo.AddComponent<VerticalLayoutGroup>();
+            sheetLayout.padding = new RectOffset(8, 8, 8, 8);
+            sheetLayout.spacing = 6f;
             sheetLayout.childAlignment = TextAnchor.UpperCenter;
             sheetLayout.childControlWidth = true;
             sheetLayout.childControlHeight = true;
             sheetLayout.childForceExpandWidth = true;
             sheetLayout.childForceExpandHeight = false;
+            var sheetLe = sheetGo.GetComponent<LayoutElement>() ?? sheetGo.AddComponent<LayoutElement>();
+            sheetLe.flexibleWidth = 1f;
+            sheetLe.flexibleHeight = 1f;
+            // Flex within Figma 375×840 — keep mins low so Footer never leaves the screen.
+            sheetLe.minHeight = UiFactory.PilotPx(200f);
 
-            var stripObject = new GameObject("ScoreStrip", typeof(RectTransform), typeof(Image), typeof(PlayerScoreStrip));
-            stripObject.layer = gameObject.layer;
-            stripObject.transform.SetParent(transform, false);
-            _scoreStripTray = stripObject.GetComponent<Image>();
-            _scoreStripTray.sprite = UiFactory.SolidSprite;
-            _scoreStripTray.type = Image.Type.Simple;
-            _scoreStripTray.color = StripTrayColor;
-            _scoreStripTray.raycastTarget = false;
-            _scoreStripRect = stripObject.GetComponent<RectTransform>();
-            _scoreStrip = stripObject.GetComponent<PlayerScoreStrip>();
+            var existingGrid = sheetGo.transform.Find("ScoreGrid");
+            var gridGo = existingGrid != null
+                ? existingGrid.gameObject
+                : new GameObject("ScoreGrid", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            gridGo.layer = gameObject.layer;
+            if (existingGrid == null)
+                gridGo.transform.SetParent(sheetGo.transform, false);
+            var gridLayout = gridGo.GetComponent<HorizontalLayoutGroup>() ?? gridGo.AddComponent<HorizontalLayoutGroup>();
+            gridLayout.spacing = 6f;
+            gridLayout.childAlignment = TextAnchor.UpperCenter;
+            gridLayout.childControlWidth = true;
+            gridLayout.childControlHeight = true;
+            gridLayout.childForceExpandWidth = true;
+            gridLayout.childForceExpandHeight = true;
+            var gridLe = gridGo.GetComponent<LayoutElement>() ?? gridGo.AddComponent<LayoutElement>();
+            gridLe.flexibleWidth = 1f;
+            gridLe.flexibleHeight = 6f;
+            gridLe.minHeight = UiFactory.PilotPx(180f);
 
-            var columns = new GameObject("Columns", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-            columns.layer = gameObject.layer;
-            columns.transform.SetParent(sheet.transform, false);
-            var columnsLayout = columns.GetComponent<HorizontalLayoutGroup>();
-            columnsLayout.spacing = 8f;
-            columnsLayout.childAlignment = TextAnchor.UpperCenter;
-            columnsLayout.childControlWidth = true;
-            columnsLayout.childControlHeight = true;
-            columnsLayout.childForceExpandWidth = true;
-            columnsLayout.childForceExpandHeight = true;
-            var columnsElement = columns.GetComponent<LayoutElement>();
-            columnsElement.flexibleWidth = 1f;
-            columnsElement.flexibleHeight = 6f;
-            columnsElement.minHeight = 280f;
-
-            scoreRows = new List<ScoreRowUI>(13);
-            var left = CreateColumn(columns.transform);
-            var right = CreateColumn(columns.transform);
+            var left = CreateColumn(gridGo.transform);
+            left.name = "ColumnUpper";
+            var right = CreateColumn(gridGo.transform);
+            right.name = "ColumnLower";
             AddColumnRows(left, new[]
             {
                 YahtzeeCategory.Ones,
@@ -246,11 +389,12 @@ namespace Yahtzee.UI
                 YahtzeeCategory.Chance
             });
 
-            var yahtzee = CreateScoreRow(sheet.transform, YahtzeeCategory.Yahtzee, 1);
+            var yahtzee = CreateScoreRow(sheetGo.transform, YahtzeeCategory.Yahtzee, 1);
+            yahtzee.rowButton.gameObject.name = "BtnCategory_YADZY";
             var yahtzeeRowElement = yahtzee.rowButton.GetComponent<LayoutElement>();
-            yahtzeeRowElement.flexibleHeight = 1f;
-            yahtzeeRowElement.minHeight = 56f;
-            yahtzeeRowElement.preferredHeight = 64f;
+            yahtzeeRowElement.flexibleHeight = 0f;
+            yahtzeeRowElement.minHeight = UiFactory.PilotPx(49f);
+            yahtzeeRowElement.preferredHeight = UiFactory.PilotPx(49f);
             CenterRowContent(yahtzee);
             scoreRows.Add(yahtzee);
 
@@ -258,51 +402,207 @@ namespace Yahtzee.UI
             upperBonusText = null;
             totalScoreText = null;
 
-            _commitButton = UiFactory.CreateButton(sheet.transform, "Записать");
-            var commitElement = _commitButton.gameObject.AddComponent<LayoutElement>();
+            _commitButton = UiFactory.CreateCommitButton(sheetGo.transform, GameText.Get("ui.gameplay.commit"));
+            _commitButton.gameObject.name = "BtnCommit";
+            var commitElement = _commitButton.gameObject.GetComponent<LayoutElement>()
+                                ?? _commitButton.gameObject.AddComponent<LayoutElement>();
             commitElement.ignoreLayout = true;
             _commitRect = _commitButton.GetComponent<RectTransform>();
-            _commitRect.anchorMin = new Vector2(0.5f, 0f);
-            _commitRect.anchorMax = new Vector2(0.5f, 0f);
-            _commitRect.pivot = new Vector2(0.5f, 0f);
-            _commitRect.sizeDelta = new Vector2(420f, 72f);
-            _commitRect.anchoredPosition = new Vector2(0f, 8f);
-            _commitRect.localScale = Vector3.one;
-            _commitButton.transform.SetAsLastSibling();
-            _commitLabel = _commitButton.GetComponentInChildren<Text>();
+            CommitButtonChrome.ApplySheetWidthLayout(_commitRect);
+            _commitLabel = _commitButton.GetComponentInChildren<TextMeshProUGUI>(true);
             _commitButton.gameObject.SetActive(false);
-            if (_commitLabel != null)
+
+            // Flexible gap reserved for world-space tray + pedestal.
+            var spacerGo = new GameObject("BoardSpacer", typeof(RectTransform), typeof(LayoutElement));
+            spacerGo.layer = gameObject.layer;
+            spacerGo.transform.SetParent(appGo.transform, false);
+            _boardSpacerRect = spacerGo.GetComponent<RectTransform>();
+            var spacerLe = spacerGo.GetComponent<LayoutElement>();
+            spacerLe.flexibleHeight = 1f;
+            // Figma Main gap for tray is ~302 tall; keep flexible — do not draw tray UI here.
+            spacerLe.minHeight = UiFactory.PilotPx(160f);
+            spacerLe.preferredHeight = UiFactory.PilotPx(240f);
+
+            // Footer: Home 60 + Roll 60 (Figma node 4:274) — prefer composite GameplayFooter prefab.
+            var footerGo = UiFactory.CreateGameplayFooter(appGo.transform);
+            if (footerGo == null)
             {
-                _commitLabel.resizeTextForBestFit = false;
-                _commitLabel.alignment = TextAnchor.MiddleCenter;
-                _commitLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
-                _commitLabel.verticalOverflow = VerticalWrapMode.Overflow;
+                footerGo = new GameObject("Footer", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+                footerGo.layer = gameObject.layer;
+                footerGo.transform.SetParent(appGo.transform, false);
             }
 
-            rollDiceButton = UiFactory.CreateButton(transform, "ПЕРЕБРОСИТЬ ВСЕ");
-            UiFactory.StylePill(rollDiceButton);
-            UiFactory.StylePill(_commitButton);
-            var rollRect = rollDiceButton.GetComponent<RectTransform>();
-            _rollRect = rollRect;
-            rollRect.anchorMin = new Vector2(0.18f, 0.008f);
-            rollRect.anchorMax = new Vector2(0.82f, 0.06f);
-            rollRect.offsetMin = Vector2.zero;
-            rollRect.offsetMax = Vector2.zero;
-            rollRect.localScale = Vector3.one;
-            rollsLeftText = rollDiceButton.GetComponentInChildren<Text>();
-            if (rollsLeftText != null)
+            _footerRect = footerGo.GetComponent<RectTransform>();
+            var footerLayout = footerGo.GetComponent<HorizontalLayoutGroup>() ?? footerGo.AddComponent<HorizontalLayoutGroup>();
+            footerLayout.spacing = UiFactory.PilotPx(12f);
+            footerLayout.padding = new RectOffset(0, 0, 0, 0);
+            footerLayout.childAlignment = TextAnchor.MiddleCenter;
+            footerLayout.childControlWidth = true;
+            footerLayout.childControlHeight = true;
+            footerLayout.childForceExpandWidth = false;
+            footerLayout.childForceExpandHeight = true;
+            var footerLe = footerGo.GetComponent<LayoutElement>() ?? footerGo.AddComponent<LayoutElement>();
+            footerLe.minHeight = UiFactory.PilotPx(60f);
+            footerLe.preferredHeight = UiFactory.PilotPx(60f);
+            footerLe.flexibleHeight = 0f;
+
+            var homeTf = footerGo.transform.Find("BtnHome");
+            if (homeTf != null)
             {
-                rollsLeftText.fontSize = 26;
-                rollsLeftText.resizeTextForBestFit = false;
-                rollsLeftText.horizontalOverflow = HorizontalWrapMode.Overflow;
-                rollsLeftText.verticalOverflow = VerticalWrapMode.Overflow;
-                rollsLeftText.alignment = TextAnchor.MiddleCenter;
+                _closeToMenuButton = homeTf.GetComponent<Button>() ?? homeTf.gameObject.AddComponent<Button>();
+                SoftenFooterButtonDepth(_closeToMenuButton);
+                _homeIcon = homeTf.Find("IconHome")?.GetComponent<Image>();
+                if (_homeIcon != null)
+                {
+                    _homeIcon.sprite = HomeIconSprite();
+                    _homeIcon.color = Color.white;
+                }
+            }
+            else
+            {
+                _closeToMenuButton = UiFactory.CreateHomeButton(footerGo.transform);
+                SoftenFooterButtonDepth(_closeToMenuButton);
+                _homeIcon = _closeToMenuButton.transform.Find("IconHome")?.GetComponent<Image>();
+                if (_homeIcon == null)
+                {
+                    StripLegacyUiText(_closeToMenuButton.transform);
+                    var homeCap = _closeToMenuButton.GetComponentInChildren<TextMeshProUGUI>(true);
+                    if (homeCap != null)
+                        homeCap.gameObject.SetActive(false);
+                    var iconGo = new GameObject("IconHome", typeof(RectTransform), typeof(Image));
+                    iconGo.layer = gameObject.layer;
+                    iconGo.transform.SetParent(_closeToMenuButton.transform, false);
+                    _homeIcon = iconGo.GetComponent<Image>();
+                    _homeIcon.sprite = HomeIconSprite();
+                    _homeIcon.preserveAspect = true;
+                    _homeIcon.raycastTarget = false;
+                    _homeIcon.color = Color.white;
+                    var iconRect = _homeIcon.rectTransform;
+                    iconRect.anchorMin = new Vector2(0.5f, 0.5f);
+                    iconRect.anchorMax = new Vector2(0.5f, 0.5f);
+                    iconRect.pivot = new Vector2(0.5f, 0.5f);
+                    iconRect.sizeDelta = new Vector2(UiFactory.PilotPx(22.5f), UiFactory.PilotPx(20f));
+                }
+
+                var homeLe = _closeToMenuButton.gameObject.GetComponent<LayoutElement>()
+                             ?? _closeToMenuButton.gameObject.AddComponent<LayoutElement>();
+                homeLe.minWidth = UiFactory.PilotPx(60f);
+                homeLe.preferredWidth = UiFactory.PilotPx(60f);
+                homeLe.minHeight = UiFactory.PilotPx(60f);
+                homeLe.preferredHeight = UiFactory.PilotPx(60f);
+                homeLe.flexibleWidth = 0f;
             }
 
-            EnsureOpponentTurnLabel();
-            EnsureHandoffOverlay();
-            EnsureSessionButtons();
-            ApplyPlatformLayout();
+            _closeToMenuButton.onClick.RemoveAllListeners();
+            _closeToMenuButton.onClick.AddListener(OnCloseToMenuClicked);
+
+            var rollTf = footerGo.transform.Find("BtnRoll");
+            if (rollTf != null)
+                rollDiceButton = rollTf.GetComponent<Button>() ?? rollTf.gameObject.AddComponent<Button>();
+            else
+            {
+                rollDiceButton = UiFactory.CreateRollButton(footerGo.transform, GameText.Get("ui.gameplay.reroll"));
+                var rollLe = rollDiceButton.gameObject.GetComponent<LayoutElement>()
+                             ?? rollDiceButton.gameObject.AddComponent<LayoutElement>();
+                rollLe.minWidth = 0f;
+                rollLe.preferredWidth = -1f;
+                rollLe.flexibleWidth = 1f;
+                rollLe.minHeight = UiFactory.PilotPx(60f);
+                rollLe.preferredHeight = UiFactory.PilotPx(60f);
+            }
+
+            _rollRect = rollDiceButton.GetComponent<RectTransform>();
+            rollsLeftText = null;
+            StyleRollButtonChrome();
+
+            for (var i = 0; i < scoreRows.Count; i++)
+            {
+                if (scoreRows[i]?.rowButton == null)
+                    continue;
+                if (scoreRows[i].category != YahtzeeCategory.Yahtzee)
+                    scoreRows[i].rowButton.gameObject.name = "BtnCategory_" + scoreRows[i].category;
+            }
+
+            StripLegacyUiText(transform);
+            StyleOpaqueHudPanels();
+            EnsurePilotScoreRows();
+            _pilotVisualV2 = true;
+            _pilotVisualV3 = true;
+            _figmaGameV1 = true;
+        }
+
+        private void BindPilotAppRefs(RectTransform app)
+        {
+            _appRect = app;
+            _scoreStripRect = app.Find("Header") as RectTransform;
+            _scoreStrip = _scoreStripRect != null ? _scoreStripRect.GetComponent<PlayerScoreStrip>() : null;
+            _scoreStripTray = _scoreStripRect != null ? _scoreStripRect.GetComponent<Image>() : null;
+            _sheetRect = app.Find("Scorecard") as RectTransform;
+            _sheetImage = _sheetRect != null ? _sheetRect.GetComponent<Image>() : null;
+            _boardSpacerRect = app.Find("BoardSpacer") as RectTransform;
+            _footerRect = app.Find("Footer") as RectTransform;
+            if (_footerRect != null)
+            {
+                var home = _footerRect.Find("BtnHome");
+                if (home != null)
+                    _closeToMenuButton = home.GetComponent<Button>();
+                var roll = _footerRect.Find("BtnRoll");
+                if (roll != null)
+                {
+                    rollDiceButton = roll.GetComponent<Button>();
+                    _rollRect = roll as RectTransform;
+                }
+            }
+
+            if (_sheetRect != null)
+            {
+                var commit = _sheetRect.Find("BtnCommit");
+                if (commit != null)
+                {
+                    _commitButton = commit.GetComponent<Button>();
+                    _commitRect = commit as RectTransform;
+                    _commitLabel = commit.GetComponentInChildren<TextMeshProUGUI>(true);
+                    // Restyle in place — keep RectTransform anchors/size/position.
+                    if (_commitButton != null)
+                    {
+                        CommitButtonChrome.Apply(_commitButton, _commitLabel != null ? _commitLabel.text : GameText.Get("ui.gameplay.commit"));
+                        CommitButtonChrome.ApplySheetWidthLayout(_commitRect);
+                    }
+                }
+            }
+        }
+
+        private void DestroyHudChild(string childName)
+        {
+            var child = transform.Find(childName);
+            if (child != null)
+                UiFactory.DestroyUiObject(child.gameObject);
+        }
+
+        private static void StretchFull(RectTransform rect)
+        {
+            if (rect == null)
+                return;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            rect.localScale = Vector3.one;
+        }
+
+        private static void StripLegacyUiText(Transform root)
+        {
+            if (root == null)
+                return;
+            var texts = root.GetComponentsInChildren<Text>(true);
+            for (var i = 0; i < texts.Length; i++)
+            {
+                if (texts[i] == null)
+                    continue;
+                texts[i].enabled = false;
+                texts[i].raycastTarget = false;
+            }
         }
 
         private void EnsureOpponentTurnLabel()
@@ -310,14 +610,40 @@ namespace Yahtzee.UI
             if (_opponentTurnLabel != null || rollDiceButton == null)
                 return;
 
-            _opponentTurnLabel = UiFactory.CreateLabel(transform, "OpponentTurn", "Ходит противник", 26, TextAnchor.MiddleCenter);
-            _opponentTurnLabel.fontStyle = FontStyle.Bold;
-            _opponentTurnLabel.color = UIThemeConfig.TextAccent;
-            _opponentTurnLabel.raycastTarget = false;
+            // Parent under Footer next to BtnRoll so HorizontalLayoutGroup keeps Home fixed
+            // when the roll button is swapped for this label.
+            var parent = _footerRect != null ? _footerRect : transform;
+            _opponentTurnLabel = UiFactory.CreateFigmaLabel(
+                parent,
+                "OpponentTurn",
+                GameText.Get("ui.gameplay.opponent_turn"),
+                15f,
+                FontWeight.Bold,
+                UIThemeConfig.TextAccent,
+                TextAlignmentOptions.Center);
+            _opponentTurnLabel.fontSize = UiFactory.PilotPx(15f);
             var labelRect = _opponentTurnLabel.rectTransform;
-            labelRect.offsetMin = Vector2.zero;
-            labelRect.offsetMax = Vector2.zero;
-            labelRect.localScale = Vector3.one;
+            labelRect.anchorMin = new Vector2(0.5f, 0.5f);
+            labelRect.anchorMax = new Vector2(0.5f, 0.5f);
+            labelRect.pivot = new Vector2(0.5f, 0.5f);
+            labelRect.sizeDelta = Vector2.zero;
+            labelRect.anchoredPosition = Vector2.zero;
+
+            var labelLe = _opponentTurnLabel.gameObject.GetComponent<LayoutElement>()
+                          ?? _opponentTurnLabel.gameObject.AddComponent<LayoutElement>();
+            // Match BtnRoll slot: flex the remaining footer width, fixed Pilot height.
+            labelLe.minWidth = 0f;
+            labelLe.preferredWidth = -1f;
+            labelLe.flexibleWidth = 1f;
+            labelLe.minHeight = UiFactory.PilotPx(60f);
+            labelLe.preferredHeight = UiFactory.PilotPx(60f);
+            labelLe.flexibleHeight = 0f;
+            labelLe.ignoreLayout = false;
+
+            // Keep sibling order: Home → Roll/OpponentTurn.
+            if (rollDiceButton != null)
+                _opponentTurnLabel.transform.SetSiblingIndex(rollDiceButton.transform.GetSiblingIndex());
+
             _opponentTurnLabel.gameObject.SetActive(false);
         }
 
@@ -374,35 +700,44 @@ namespace Yahtzee.UI
             try
             {
                 var canvas = GetComponentInParent<Canvas>();
-                UiFactory.FitCanvas(canvas);
                 ExpandGameplayCanvas(canvas);
+                // Gameplay uses Pilot reference (375×840); CanvasScaler scales to any screen.
+                FitGameplayCanvas(canvas);
+                // Scaler must rebuild before we measure design width — otherwise App locks to 448px
+                // against a stale ~1080 root and clips past the phone frame.
+                Canvas.ForceUpdateCanvases();
+                // Screen root must fill the canvas — otherwise App/footer lay out in a zero/wrong box.
+                StretchFull(transform as RectTransform);
                 _layoutLandscape = Screen.width > Screen.height;
-                var bottomPad = SafeBottomNorm();
 
                 StripScoreSheetExtras();
                 StyleOpaqueHudPanels();
                 RestyleScoreValueCells();
+                EnsurePilotScoreRows();
+                StyleRollButtonChrome();
 
-                if (_sheetRect != null)
+                if (_appRect != null)
                 {
-                    // Portrait: sheet on top. Landscape: sheet on the right (free column left for 3D tray).
-                    _sheetRect.anchorMin = _layoutLandscape ? new Vector2(0.64f, 0f) : new Vector2(0f, 0.5f);
-                    _sheetRect.anchorMax = _layoutLandscape ? new Vector2(1f, 0.9f) : new Vector2(1f, 0.935f);
-                    _sheetRect.offsetMin = Vector2.zero;
-                    _sheetRect.offsetMax = Vector2.zero;
+                    FitAppColumnToScreen(canvas);
+                    SyncResponsiveAppHeights(canvas);
+                    SyncFooterLayoutElements();
+                    Canvas.ForceUpdateCanvases();
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(_appRect);
+                    Canvas.ForceUpdateCanvases();
+                    SyncBoardPlayZones();
+                    SyncGameplayPageFills();
+                    if (_sheetImage != null)
+                        ApplyScorecardBottomEdge(_sheetImage.gameObject);
+                }
+                else if (_sheetRect != null)
+                {
+                    _sheetRect.anchorMin = _layoutLandscape ? new Vector2(0.64f, 0f) : new Vector2(0f, 0.50f);
+                    _sheetRect.anchorMax = _layoutLandscape ? new Vector2(1f, 0.92f) : new Vector2(1f, 0.948f);
+                    _sheetRect.offsetMin = _layoutLandscape ? Vector2.zero : new Vector2(12f, 0f);
+                    _sheetRect.offsetMax = _layoutLandscape ? Vector2.zero : new Vector2(-12f, 0f);
                 }
 
-                if (_scoreStripRect != null)
-                {
-                    _scoreStripRect.anchorMin = _layoutLandscape ? new Vector2(0f, 0.9f) : new Vector2(0f, 0.935f);
-                    _scoreStripRect.anchorMax = new Vector2(1f, 1f);
-                    _scoreStripRect.offsetMin = Vector2.zero;
-                    _scoreStripRect.offsetMax = Vector2.zero;
-                    _scoreStripRect.localScale = Vector3.one;
-                    _scoreStripRect.SetAsLastSibling();
-                }
-
-                AlignBottomChrome(bottomPad);
+                AlignBottomChrome();
                 PlaceTutorialBanner();
                 FitCategoryFonts();
                 FitRollButtonFont();
@@ -411,8 +746,7 @@ namespace Yahtzee.UI
                 if (scoreRows != null && scoreRows.Count > 0)
                     UpdateUI(ShownSheet, _dice, _rollsLeft);
                 SyncBoardPlayZones();
-                // Zones define crate left/right — snap buttons to the same rails.
-                AlignBottomChrome(SafeBottomNorm());
+                AlignBottomChrome();
             }
             finally
             {
@@ -420,30 +754,846 @@ namespace Yahtzee.UI
             }
         }
 
-        private void AlignBottomChrome(float bottomPad)
+        private static void FitGameplayCanvas(Canvas canvas)
         {
-            var rollBottom = (_layoutLandscape ? 0.018f : 0.014f) + bottomPad;
-            var rollTop = (_layoutLandscape ? 0.1f : 0.09f) + bottomPad;
-            var menuGap = _layoutLandscape ? 0.18f : 0.22f;
-            var rollLeft = Mathf.Min(_playLeft + menuGap, _playRight - 0.25f);
+            if (canvas == null)
+                return;
 
-            if (_rollRect != null)
+            var scaler = canvas.GetComponent<CanvasScaler>();
+            if (scaler == null)
+                return;
+
+            var landscape = Screen.width > Screen.height;
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            // Design space = Pilot frame. All PilotPx() values scale with the screen via the scaler.
+            scaler.referenceResolution = landscape
+                ? new Vector2(UiFactory.PilotFrameHeight, UiFactory.PilotFrameWidth)
+                : new Vector2(UiFactory.PilotFrameWidth, UiFactory.PilotFrameHeight);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            // Match width so badges / score cells / roll always fit the phone; height is handled
+            // by SyncResponsiveAppHeights. Match-0.5 let tall phones get a sub-375 canvas and clip.
+            scaler.matchWidthOrHeight = landscape ? 0.5f : 0f;
+        }
+
+        private static float SafeBottomCanvas(Canvas canvas)
+        {
+            if (canvas == null || Screen.height < 1)
+                return 0f;
+
+            var scale = canvas.scaleFactor;
+            if (scale < 0.01f)
+                scale = 1f;
+            return Mathf.Max(0f, Screen.safeArea.yMin / scale);
+        }
+
+        private static float SafeLeftCanvas(Canvas canvas)
+        {
+            if (canvas == null || Screen.width < 1)
+                return 0f;
+
+            var scale = canvas.scaleFactor;
+            if (scale < 0.01f)
+                scale = 1f;
+            return Mathf.Max(0f, Screen.safeArea.xMin / scale);
+        }
+
+        private static float SafeRightCanvas(Canvas canvas)
+        {
+            if (canvas == null || Screen.width < 1)
+                return 0f;
+
+            var scale = canvas.scaleFactor;
+            if (scale < 0.01f)
+                scale = 1f;
+            var rightInset = Screen.width - Screen.safeArea.xMax;
+            return Mathf.Max(0f, rightInset / scale);
+        }
+
+        /// <summary>
+        /// Keep App inside the live canvas design width. Phone portrait fills width (pad via
+        /// VLG). Wide desktop keeps a centered 448 column.
+        /// </summary>
+        private void FitAppColumnToScreen(Canvas canvas)
+        {
+            if (_appRect == null)
+                return;
+
+            const float maxColumn = 448f;
+
+            // Screen root must match the canvas; otherwise App inherits a stale oversized box.
+            StretchFull(transform as RectTransform);
+
+            var canvasRoot = canvas != null ? canvas.transform as RectTransform : null;
+            var parent = transform as RectTransform;
+            var scale = canvas != null && canvas.scaleFactor > 0.01f ? canvas.scaleFactor : 1f;
+            var fromScreen = Screen.width > 0 ? Screen.width / scale : 0f;
+            var fromRoot = canvasRoot != null && canvasRoot.rect.width > 8f ? canvasRoot.rect.width : 0f;
+            var fromParent = parent != null && parent.rect.width > 8f ? parent.rect.width : 0f;
+
+            // Prefer the smallest positive measure. A pre-scaler overlay root can briefly report
+            // raw pixel width (~1080) which used to lock App to a 448 column and clip the phone UI.
+            var canvasW = float.MaxValue;
+            if (fromScreen > 8f)
+                canvasW = Mathf.Min(canvasW, fromScreen);
+            if (fromRoot > 8f)
+                canvasW = Mathf.Min(canvasW, fromRoot);
+            if (fromParent > 8f)
+                canvasW = Mathf.Min(canvasW, fromParent);
+            if (canvasW > 100000f)
+                canvasW = UiFactory.PilotFrameWidth;
+
+            var safeLeft = SafeLeftCanvas(canvas);
+            var safeRight = SafeRightCanvas(canvas);
+
+            // Phone Game views (e.g. 1080×1920) must never take the desktop 448 column — even when a
+            // pre-scaler root briefly reports ~1080 design units and would overflow the real 375 frame.
+            var aspect = Screen.height > 1 ? Screen.width / (float)Screen.height : 1f;
+            var phonePortrait = !_layoutLandscape && aspect <= 0.75f;
+            var wideDesktop = !_layoutLandscape && !phonePortrait && canvasW > maxColumn + 8f;
+
+            if (wideDesktop)
             {
-                _rollRect.anchorMin = new Vector2(rollLeft, rollBottom);
-                _rollRect.anchorMax = new Vector2(_playRight, rollTop);
-                _rollRect.offsetMin = Vector2.zero;
-                _rollRect.offsetMax = Vector2.zero;
-                if (_opponentTurnLabel != null)
+                var column = Mathf.Min(maxColumn, Mathf.Max(8f, canvasW - safeLeft - safeRight));
+                _appRect.anchorMin = new Vector2(0.5f, 0f);
+                _appRect.anchorMax = new Vector2(0.5f, 1f);
+                _appRect.pivot = new Vector2(0.5f, 0.5f);
+                _appRect.anchoredPosition = Vector2.zero;
+                _appRect.sizeDelta = new Vector2(column, 0f);
+                _appRect.offsetMin = new Vector2(_appRect.offsetMin.x, 0f);
+                _appRect.offsetMax = new Vector2(_appRect.offsetMax.x, 0f);
+                return;
+            }
+
+            // Phone / Game portrait: full width + safe area. Horizontal inset is App VLG pad only
+            // (12px) — main-menu also uses 5% scroll margins, which felt too wide here.
+            _appRect.anchorMin = new Vector2(0f, 0f);
+            _appRect.anchorMax = new Vector2(1f, 1f);
+            _appRect.pivot = new Vector2(0.5f, 0.5f);
+            _appRect.anchoredPosition = Vector2.zero;
+            _appRect.sizeDelta = Vector2.zero;
+            _appRect.offsetMin = new Vector2(safeLeft, 0f);
+            _appRect.offsetMax = new Vector2(-safeRight, 0f);
+        }
+
+        /// <summary>
+        /// Distributes Header / Scorecard / Board / Footer inside the live canvas height
+        /// so the footer never leaves the screen on short or wide aspect ratios.
+        /// </summary>
+        private void SyncResponsiveAppHeights(Canvas canvas)
+        {
+            if (_appRect == null)
+                return;
+
+            Canvas.ForceUpdateCanvases();
+            // Prefer the rendered pixel rect so Game view / device aspect stay in sync.
+            var canvasH = _appRect.rect.height;
+            if (canvas != null && canvas.scaleFactor > 0.01f && canvas.pixelRect.height > 8f)
+            {
+                var fromPixels = canvas.pixelRect.height / canvas.scaleFactor;
+                if (fromPixels > 8f)
+                    canvasH = fromPixels;
+            }
+            else if (canvasH < 8f && canvas != null)
+            {
+                var root = canvas.transform as RectTransform;
+                if (root != null)
+                    canvasH = root.rect.height;
+            }
+
+            // Vertical + horizontal: Pilot/Figma page pad 12 (tighter than main-menu 5%+20).
+            var pad = UiFactory.PilotPx(12f);
+            var sidePad = 12;
+            var depthPad = UiFactory.PilotPx(8f);
+            var safeBottom = SafeBottomCanvas(canvas);
+            // Same 8px between Header / Scorecard / Board / Footer (Figma 48→56).
+            var spacing = UiFactory.PilotPx(8f);
+            var headerH = UiFactory.PilotPx(36f);
+            var footerH = UiFactory.PilotPx(60f);
+            var gaps = spacing * 3f;
+
+            var appLayout = _appRect.GetComponent<VerticalLayoutGroup>();
+            if (appLayout != null)
+            {
+                // Safe-area X is on App offsets; do not double-add it into VLG padding.
+                var left = sidePad;
+                var right = sidePad;
+                var bottom = Mathf.RoundToInt(pad + safeBottom + depthPad);
+                appLayout.padding = new RectOffset(left, right, Mathf.RoundToInt(pad), bottom);
+                appLayout.spacing = Mathf.RoundToInt(spacing);
+                appLayout.childForceExpandWidth = true;
+                appLayout.childControlWidth = true;
+                appLayout.childControlHeight = true;
+            }
+
+            // Use the live App height (not a mismatched canvas estimate) so the footer stays on-screen.
+            var appH = Mathf.Max(8f, _appRect.rect.height);
+            if (appH > 8f)
+                canvasH = appH;
+
+            var verticalChrome = pad * 2f + safeBottom + depthPad + gaps + headerH + footerH;
+            var usable = canvasH - verticalChrome;
+            if (usable < 120f)
+                usable = 120f;
+
+            // Give the tray enough vertical band that the full crate sits below the sheet.
+            var boardShare = _layoutLandscape ? 0.44f : 0.38f;
+            var boardH = Mathf.Clamp(usable * boardShare, UiFactory.PilotPx(140f), UiFactory.PilotPx(280f));
+            var sheetH = Mathf.Max(UiFactory.PilotPx(280f), usable - boardH);
+
+            if (_scoreStripRect != null)
+            {
+                var headerLe = _scoreStripRect.GetComponent<LayoutElement>();
+                if (headerLe != null)
                 {
-                    var labelRect = _opponentTurnLabel.rectTransform;
-                    labelRect.anchorMin = _rollRect.anchorMin;
-                    labelRect.anchorMax = _rollRect.anchorMax;
-                    labelRect.offsetMin = Vector2.zero;
-                    labelRect.offsetMax = Vector2.zero;
+                    headerLe.minHeight = headerH;
+                    headerLe.preferredHeight = headerH;
+                    headerLe.flexibleHeight = 0f;
                 }
             }
 
+            if (_sheetRect != null)
+            {
+                var sheetLe = _sheetRect.GetComponent<LayoutElement>();
+                if (sheetLe != null)
+                {
+                    // Never force a min taller than usable space — that shoved the footer off-screen
+                    // on short 16:9 Game views.
+                    var sheetMin = Mathf.Min(UiFactory.PilotPx(300f), usable * 0.55f);
+                    sheetLe.minHeight = Mathf.Max(120f, sheetMin);
+                    sheetLe.preferredHeight = sheetH;
+                    sheetLe.flexibleHeight = 1.4f;
+                }
+
+                var grid = _sheetRect.Find("ScoreGrid");
+                if (grid != null)
+                {
+                    var gridLe = grid.GetComponent<LayoutElement>();
+                    if (gridLe != null)
+                    {
+                        // Leave room for YADZY row (49) + padding under the 2-column grid.
+                        var yahtzeeReserve = UiFactory.PilotPx(49f);
+                        var gridH = Mathf.Max(UiFactory.PilotPx(240f), sheetH - yahtzeeReserve - UiFactory.PilotPx(16f));
+                        gridLe.minHeight = UiFactory.PilotPx(240f);
+                        gridLe.preferredHeight = gridH;
+                        gridLe.flexibleHeight = 6f;
+                    }
+                }
+            }
+
+            if (_boardSpacerRect != null)
+            {
+                var spacerLe = _boardSpacerRect.GetComponent<LayoutElement>();
+                if (spacerLe != null)
+                {
+                    spacerLe.minHeight = Mathf.Min(boardH, UiFactory.PilotPx(140f));
+                    spacerLe.preferredHeight = boardH;
+                    spacerLe.flexibleHeight = 0.8f;
+                }
+            }
+        }
+
+        private void SyncFooterLayoutElements()
+        {
+            if (_footerRect == null)
+                return;
+
+            // Footer must stay transparent — playfield paper shows under Home / Roll.
+            var footerImage = _footerRect.GetComponent<Image>();
+            if (footerImage != null)
+            {
+                footerImage.color = Color.clear;
+                footerImage.raycastTarget = false;
+            }
+
+            var footerLayout = _footerRect.GetComponent<HorizontalLayoutGroup>();
+            if (footerLayout != null)
+            {
+                // Side gutter is App VLG pad (Figma 12). Extra footer pad would double-inset vs scorecard.
+                footerLayout.padding = new RectOffset(0, 0, 0, 0);
+                footerLayout.spacing = UiFactory.PilotPx(12f);
+                footerLayout.childAlignment = TextAnchor.MiddleCenter;
+                footerLayout.childControlWidth = true;
+                footerLayout.childControlHeight = true;
+                footerLayout.childForceExpandWidth = false;
+                footerLayout.childForceExpandHeight = true;
+                footerLayout.childScaleWidth = false;
+                footerLayout.childScaleHeight = false;
+            }
+
+            var footerLe = _footerRect.GetComponent<LayoutElement>();
+            if (footerLe != null)
+            {
+                footerLe.ignoreLayout = false;
+                footerLe.minHeight = UiFactory.PilotPx(60f);
+                footerLe.preferredHeight = UiFactory.PilotPx(60f);
+                footerLe.flexibleHeight = 0f;
+                footerLe.flexibleWidth = 1f;
+                footerLe.preferredWidth = -1f;
+                footerLe.minWidth = -1f;
+            }
+
+            if (_closeToMenuButton != null)
+            {
+                var homeLe = _closeToMenuButton.GetComponent<LayoutElement>();
+                if (homeLe != null)
+                {
+                    homeLe.minWidth = UiFactory.PilotPx(60f);
+                    homeLe.preferredWidth = UiFactory.PilotPx(60f);
+                    homeLe.minHeight = UiFactory.PilotPx(60f);
+                    homeLe.preferredHeight = UiFactory.PilotPx(60f);
+                }
+
+                if (_homeIcon != null)
+                {
+                    _homeIcon.sprite = HomeIconSprite();
+                    _homeIcon.color = Color.white;
+                    _homeIcon.rectTransform.sizeDelta = new Vector2(UiFactory.PilotPx(22.5f), UiFactory.PilotPx(20f));
+                }
+            }
+
+            if (rollDiceButton != null)
+            {
+                var rollLe = rollDiceButton.GetComponent<LayoutElement>();
+                if (rollLe != null)
+                {
+                    // Width flexes with the footer; height stays the Pilot control size.
+                    rollLe.minWidth = 0f;
+                    rollLe.preferredWidth = -1f;
+                    rollLe.flexibleWidth = 1f;
+                    rollLe.minHeight = UiFactory.PilotPx(60f);
+                    rollLe.preferredHeight = UiFactory.PilotPx(60f);
+                }
+            }
+
+            // Soften depth so the ledge does not paint past the screen bottom.
+            SoftenFooterButtonDepth(_closeToMenuButton);
+            SoftenFooterButtonDepth(rollDiceButton);
+        }
+
+        private static void SoftenFooterButtonDepth(Button button)
+        {
+            if (button == null)
+                return;
+
+            // Pilot footer: rounded-[20px], not a full capsule. Prefer editable UiRoundedImage.
+            UiFactory.ApplyFooterButtonRounding(button, 20f);
+
+            var ledge = button.transform.Find("DepthLedge");
+            if (ledge != null)
+            {
+                var rect = ledge as RectTransform;
+                if (rect != null)
+                {
+                    // Keep depth inside App bottom padding (12). Figma is 5px; 3px avoids
+                    // the ledge painting past the visible screen edge on phones.
+                    var depth = UiFactory.PilotPx(3f);
+                    rect.offsetMin = new Vector2(0f, -depth);
+                    rect.offsetMax = new Vector2(0f, -1f);
+                }
+            }
+        }
+
+        private void AlignBottomChrome()
+        {
+            if (_footerRect != null && _opponentTurnLabel != null)
+            {
+                // Same layout slot as BtnRoll — Home (exit) must not jump when turns swap.
+                var labelRect = _opponentTurnLabel.rectTransform;
+                if (labelRect.parent != _footerRect)
+                    labelRect.SetParent(_footerRect, false);
+
+                labelRect.anchorMin = new Vector2(0.5f, 0.5f);
+                labelRect.anchorMax = new Vector2(0.5f, 0.5f);
+                labelRect.pivot = new Vector2(0.5f, 0.5f);
+                labelRect.sizeDelta = Vector2.zero;
+                labelRect.anchoredPosition = Vector2.zero;
+
+                var labelLe = _opponentTurnLabel.GetComponent<LayoutElement>()
+                              ?? _opponentTurnLabel.gameObject.AddComponent<LayoutElement>();
+                labelLe.minWidth = 0f;
+                labelLe.preferredWidth = -1f;
+                labelLe.flexibleWidth = 1f;
+                labelLe.minHeight = UiFactory.PilotPx(60f);
+                labelLe.preferredHeight = UiFactory.PilotPx(60f);
+                labelLe.flexibleHeight = 0f;
+                labelLe.ignoreLayout = false;
+
+                if (rollDiceButton != null)
+                    _opponentTurnLabel.transform.SetSiblingIndex(rollDiceButton.transform.GetSiblingIndex());
+            }
+
             PlaceSessionButtons();
+        }
+
+        public static void ApplyGameplayClearColor()
+        {
+            var camera = Camera.main;
+            if (camera == null)
+                return;
+
+            // Must be SolidColor: Skybox leaked a dark blue behind chips / scorecard gutters.
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = UIThemeConfig.GameplayBackdrop;
+            if (BoardSkinConfig.Active != null)
+            {
+                BoardSkinConfig.Active.cameraBackground = UIThemeConfig.GameplayBackdrop;
+                // Mild lift only — heavy white blend washed out the tray hole and wood.
+                BoardSkinConfig.Active.tableFelt = Color.Lerp(UIThemeConfig.GameplayBackdrop, Color.white, 0.25f);
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+                RenderSettings.ambientLight = BoardSkinConfig.Active.ambientLight;
+                RenderSettings.skybox = null;
+            }
+
+            // CoverTable fills the frustum with the table mesh; keep it flat white like Figma Page 2.
+            TableBoxSkinApplier.ApplySaved(null);
+            NeonVisualBootstrap.Ensure();
+        }
+
+        /// <summary>
+        /// Page paper around the 3D tray: solid behind the header, transparent under Home/Roll,
+        /// and side gutters that fade toward the tray so the scorecard shadow stays crisp.
+        /// </summary>
+        private void SyncGameplayPageFills()
+        {
+            EnsureGameplayPageFills();
+            if (_pageFillTop == null)
+                return;
+
+            var root = transform as RectTransform;
+            if (root == null)
+                return;
+
+            var rect = root.rect;
+            ConfigurePageFillImage(_pageFillTop, solid: true, PageFadeSprite());
+            ConfigurePageFillImage(_pageFillBottom, solid: false, PageFadeUpSprite());
+            ConfigurePageFillImage(_pageFillLeft, solid: false, PageFadeLeftSprite());
+            ConfigurePageFillImage(_pageFillRight, solid: false, PageFadeRightSprite());
+            ConfigurePageFillImage(_pageFillFade, solid: false, PageFadeSprite());
+
+            if (!TryGetTrayPageHoleLocal(root, out var holeMinX, out var holeMinY, out var holeMaxX, out var holeMaxY))
+            {
+                PlacePageFillBand(_pageFillTop, rect.xMin, rect.yMin, rect.xMax, rect.yMax);
+                PlacePageFillBand(_pageFillBottom, 0f, 0f, 0f, 0f);
+                PlacePageFillBand(_pageFillLeft, 0f, 0f, 0f, 0f);
+                PlacePageFillBand(_pageFillRight, 0f, 0f, 0f, 0f);
+                PlacePageFillBand(_pageFillFade, 0f, 0f, 0f, 0f);
+                return;
+            }
+
+            holeMinX = Mathf.Max(holeMinX, rect.xMin);
+            holeMaxX = Mathf.Min(holeMaxX, rect.xMax);
+            holeMinY = Mathf.Max(holeMinY, rect.yMin);
+            holeMaxY = Mathf.Min(holeMaxY, rect.yMax);
+
+            // Let the tray hole reach the footer — no solid paper behind Home / Reroll.
+            if (_footerRect != null)
+            {
+                var fc = new Vector3[4];
+                _footerRect.GetWorldCorners(fc);
+                var footerTop = float.NegativeInfinity;
+                for (var i = 0; i < 4; i++)
+                {
+                    var local = root.InverseTransformPoint(fc[i]);
+                    if (local.y > footerTop)
+                        footerTop = local.y;
+                }
+
+                holeMinY = Mathf.Min(holeMinY, footerTop);
+            }
+
+            TryGetSheetLocalY(root, out var sheetBottom, out var sheetTop);
+            var topSolidMin = Mathf.Max(holeMaxY, sheetTop);
+            PlacePageFillBand(_pageFillTop, rect.xMin, topSolidMin, rect.xMax, rect.yMax);
+
+            // Short fade under the scorecard — only a tip into the tray, not a tall wash.
+            var fadeTop = Mathf.Max(sheetBottom, holeMaxY);
+            var fadeHeight = UiFactory.PilotPx(18f);
+            var fadeBottom = fadeTop - fadeHeight;
+            if (fadeTop - fadeBottom > UiFactory.PilotPx(6f))
+                PlacePageFillBand(_pageFillFade, holeMinX, fadeBottom, holeMaxX, fadeTop);
+            else
+                PlacePageFillBand(_pageFillFade, 0f, 0f, 0f, 0f);
+
+            // No opaque slab under the footer buttons — only a short upward fade into the tray.
+            var bottomFadeTop = holeMinY + UiFactory.PilotPx(28f);
+            if (bottomFadeTop > rect.yMin + 1f)
+                PlacePageFillBand(_pageFillBottom, rect.xMin, rect.yMin, rect.xMax, bottomFadeTop);
+            else
+                PlacePageFillBand(_pageFillBottom, 0f, 0f, 0f, 0f);
+
+            // Side gutters: opaque at the screen edge, transparent toward the tray/scorecard.
+            var sideTop = Mathf.Max(holeMaxY, sheetTop);
+            PlacePageFillBand(_pageFillLeft, rect.xMin, holeMinY, holeMinX, sideTop);
+            PlacePageFillBand(_pageFillRight, holeMaxX, holeMinY, rect.xMax, sideTop);
+        }
+
+        private bool TryGetSheetLocalY(RectTransform root, out float sheetBottom, out float sheetTop)
+        {
+            sheetBottom = 0f;
+            sheetTop = 0f;
+            if (root == null || _sheetRect == null)
+                return false;
+
+            var corners = new Vector3[4];
+            _sheetRect.GetWorldCorners(corners);
+            sheetBottom = float.PositiveInfinity;
+            sheetTop = float.NegativeInfinity;
+            for (var i = 0; i < 4; i++)
+            {
+                var local = root.InverseTransformPoint(corners[i]);
+                if (local.y < sheetBottom)
+                    sheetBottom = local.y;
+                if (local.y > sheetTop)
+                    sheetTop = local.y;
+            }
+
+            return sheetTop > sheetBottom;
+        }
+
+        private bool TryGetChromePaperBottomLocal(RectTransform root, out float paperBottom)
+        {
+            paperBottom = 0f;
+            if (_sheetRect == null)
+                return false;
+
+            var corners = new Vector3[4];
+            _sheetRect.GetWorldCorners(corners);
+            var sheetBottom = float.PositiveInfinity;
+            for (var i = 0; i < 4; i++)
+            {
+                var local = root.InverseTransformPoint(corners[i]);
+                if (local.y < sheetBottom)
+                    sheetBottom = local.y;
+            }
+
+            // Tuck 2px into the opaque card so the solid/fade join is not visible.
+            paperBottom = sheetBottom + UiFactory.PilotPx(2f);
+            return true;
+        }
+
+        private bool TryGetTrayPageHoleLocal(
+            RectTransform root,
+            out float minX,
+            out float minY,
+            out float maxX,
+            out float maxY)
+        {
+            minX = float.PositiveInfinity;
+            minY = float.PositiveInfinity;
+            maxX = float.NegativeInfinity;
+            maxY = float.NegativeInfinity;
+
+            var expanded = false;
+            var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
+            if (tray != null)
+            {
+                var renderers = tray.GetComponentsInChildren<MeshRenderer>(true);
+                for (var i = 0; i < renderers.Length; i++)
+                {
+                    var renderer = renderers[i];
+                    if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy)
+                        continue;
+
+                    var name = renderer.gameObject.name;
+                    if (name.StartsWith("Keep", System.StringComparison.Ordinal))
+                        continue;
+
+                    ExpandHoleByBounds(root, renderer.bounds, ref minX, ref minY, ref maxX, ref maxY);
+                    expanded = true;
+                }
+            }
+
+            var keep = GameObject.Find("KeepPlatform");
+            if (keep != null)
+            {
+                var keepRenderer = keep.GetComponent<MeshRenderer>();
+                if (keepRenderer != null && keepRenderer.enabled)
+                {
+                    ExpandHoleByBounds(root, keepRenderer.bounds, ref minX, ref minY, ref maxX, ref maxY);
+                    expanded = true;
+                }
+            }
+
+            if (!expanded && _boardSpacerRect != null)
+            {
+                var corners = new Vector3[4];
+                _boardSpacerRect.GetWorldCorners(corners);
+                for (var i = 0; i < 4; i++)
+                {
+                    var local = root.InverseTransformPoint(corners[i]);
+                    if (local.x < minX) minX = local.x;
+                    if (local.x > maxX) maxX = local.x;
+                    if (local.y < minY) minY = local.y;
+                    if (local.y > maxY) maxY = local.y;
+                }
+
+                expanded = maxX > minX && maxY > minY;
+            }
+
+            if (!expanded)
+                return false;
+
+            // Perspective lifts the far tray rim under the opaque scorecard. Allow the hole
+            // up through the sheet body so the crate is fully visible — but never into the
+            // Header→Scorecard gap (that flashed as a bright paper stripe).
+            ClampHoleBelowHeaderGap(root, ref maxY);
+
+            const float pad = 8f;
+            minX -= pad;
+            minY -= pad;
+            maxX += pad;
+            maxY += pad;
+            return maxX - minX > 8f && maxY - minY > 8f;
+        }
+
+        private void ClampHoleBelowHeaderGap(RectTransform root, ref float maxY)
+        {
+            if (root == null || _scoreStripRect == null)
+                return;
+
+            var corners = new Vector3[4];
+            _scoreStripRect.GetWorldCorners(corners);
+            var headerBottom = float.PositiveInfinity;
+            for (var i = 0; i < 4; i++)
+            {
+                var local = root.InverseTransformPoint(corners[i]);
+                if (local.y < headerBottom)
+                    headerBottom = local.y;
+            }
+
+            // Keep the 8px Figma gap on solid paper; hole may run under the scorecard itself.
+            var ceiling = headerBottom - UiFactory.PilotPx(4f);
+            if (maxY > ceiling)
+                maxY = ceiling;
+        }
+
+        private static void ExpandHoleByBounds(
+            RectTransform root,
+            Bounds bounds,
+            ref float minX,
+            ref float minY,
+            ref float maxX,
+            ref float maxY)
+        {
+            var cam = Camera.main;
+            if (cam == null || root == null)
+                return;
+
+            var points = new[]
+            {
+                new Vector3(bounds.min.x, bounds.max.y, bounds.min.z),
+                new Vector3(bounds.max.x, bounds.max.y, bounds.min.z),
+                new Vector3(bounds.min.x, bounds.max.y, bounds.max.z),
+                new Vector3(bounds.max.x, bounds.max.y, bounds.max.z),
+                new Vector3(bounds.min.x, bounds.min.y, bounds.min.z),
+                new Vector3(bounds.max.x, bounds.min.y, bounds.max.z)
+            };
+
+            for (var i = 0; i < points.Length; i++)
+            {
+                var screen = cam.WorldToScreenPoint(points[i]);
+                if (screen.z < 0f)
+                    continue;
+
+                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                        root, new Vector2(screen.x, screen.y), null, out var local))
+                    continue;
+
+                if (local.x < minX) minX = local.x;
+                if (local.x > maxX) maxX = local.x;
+                if (local.y < minY) minY = local.y;
+                if (local.y > maxY) maxY = local.y;
+            }
+        }
+
+        private void EnsureGameplayPageFills()
+        {
+            _pageFillTop = EnsurePageFillBand("PageFillTop", 0);
+            _pageFillFade = EnsurePageFillBand("PageFillFade", 1);
+            _pageFillBottom = EnsurePageFillBand("PageFillBottom", 2);
+            _pageFillLeft = EnsurePageFillBand("PageFillLeft", 3);
+            _pageFillRight = EnsurePageFillBand("PageFillRight", 4);
+        }
+
+        private RectTransform EnsurePageFillBand(string name, int siblingIndex)
+        {
+            var existing = transform.Find(name) as RectTransform;
+            GameObject go;
+            if (existing == null)
+            {
+                go = new GameObject(name, typeof(RectTransform), typeof(Image));
+                go.layer = gameObject.layer;
+                go.transform.SetParent(transform, false);
+            }
+            else
+            {
+                go = existing.gameObject;
+            }
+
+            go.transform.SetSiblingIndex(Mathf.Min(siblingIndex, transform.childCount - 1));
+            var image = go.GetComponent<Image>() ?? go.AddComponent<Image>();
+            image.raycastTarget = false;
+            return go.GetComponent<RectTransform>();
+        }
+
+        private static void ConfigurePageFillImage(RectTransform band, bool solid, Sprite fadeSprite)
+        {
+            if (band == null)
+                return;
+
+            var image = band.GetComponent<Image>() ?? band.gameObject.AddComponent<Image>();
+            image.sprite = solid ? UiFactory.SolidSprite : fadeSprite;
+            image.type = Image.Type.Simple;
+            image.color = UIThemeConfig.GameplayBackdrop;
+            image.raycastTarget = false;
+        }
+
+        private static Sprite PageFadeSprite()
+        {
+            if (_pageFadeSprite != null)
+                return _pageFadeSprite;
+
+            // Bottom transparent → top opaque (fade down toward the tray).
+            _pageFadeSprite = BuildAlphaGradientSprite(
+                "GameplayPageFade",
+                8,
+                64,
+                horizontal: false,
+                opaqueAtEnd: true);
+            return _pageFadeSprite;
+        }
+
+        private static Sprite PageFadeUpSprite()
+        {
+            if (_pageFadeUpSprite != null)
+                return _pageFadeUpSprite;
+
+            // Bottom soft paper → top transparent (footer fades up into the tray).
+            _pageFadeUpSprite = BuildAlphaGradientSprite(
+                "GameplayPageFadeUp",
+                8,
+                64,
+                horizontal: false,
+                opaqueAtEnd: false);
+            return _pageFadeUpSprite;
+        }
+
+        private static Sprite PageFadeLeftSprite()
+        {
+            if (_pageFadeLeftSprite != null)
+                return _pageFadeLeftSprite;
+
+            // Left opaque → right transparent (gutter fades toward the tray).
+            _pageFadeLeftSprite = BuildAlphaGradientSprite(
+                "GameplayPageFadeLeft",
+                64,
+                8,
+                horizontal: true,
+                opaqueAtEnd: false);
+            return _pageFadeLeftSprite;
+        }
+
+        private static Sprite PageFadeRightSprite()
+        {
+            if (_pageFadeRightSprite != null)
+                return _pageFadeRightSprite;
+
+            // Left transparent → right opaque.
+            _pageFadeRightSprite = BuildAlphaGradientSprite(
+                "GameplayPageFadeRight",
+                64,
+                8,
+                horizontal: true,
+                opaqueAtEnd: true);
+            return _pageFadeRightSprite;
+        }
+
+        private static Sprite BuildAlphaGradientSprite(
+            string name,
+            int width,
+            int height,
+            bool horizontal,
+            bool opaqueAtEnd)
+        {
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                name = name
+            };
+
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var t = horizontal
+                        ? x / (float)(width - 1)
+                        : y / (float)(height - 1);
+                    if (!opaqueAtEnd)
+                        t = 1f - t;
+                    var a = (byte)Mathf.RoundToInt(Mathf.SmoothStep(0f, 1f, t) * 255f);
+                    tex.SetPixel(x, y, new Color32(255, 255, 255, a));
+                }
+            }
+
+            tex.Apply(false, true);
+            var sprite = Sprite.Create(
+                tex,
+                new Rect(0f, 0f, width, height),
+                new Vector2(0.5f, 0.5f),
+                100f,
+                0u,
+                SpriteMeshType.FullRect,
+                Vector4.zero);
+            sprite.name = name;
+            return sprite;
+        }
+
+        private static void PlacePageFillBand(RectTransform band, float xMin, float yMin, float xMax, float yMax)
+        {
+            if (band == null)
+                return;
+
+            var width = xMax - xMin;
+            var height = yMax - yMin;
+            if (width < 0.5f || height < 0.5f)
+            {
+                band.gameObject.SetActive(false);
+                return;
+            }
+
+            // Coordinates are Screen_Gameplay local space (pivot-centered). Anchor the
+            // band to the parent center — bottom-left anchors were shifting fills off
+            // by rect.xMin/yMin and covering the left half of the dice tray.
+            band.gameObject.SetActive(true);
+            band.anchorMin = new Vector2(0.5f, 0.5f);
+            band.anchorMax = new Vector2(0.5f, 0.5f);
+            band.pivot = new Vector2(0.5f, 0.5f);
+            band.anchoredPosition = new Vector2((xMin + xMax) * 0.5f, (yMin + yMax) * 0.5f);
+            band.sizeDelta = new Vector2(width, height);
+            band.localRotation = Quaternion.identity;
+            band.localScale = Vector3.one;
+        }
+
+        /// <summary>
+        /// Figma Scorecard <c>Background+Shadow</c> (25:23): hard drop #E2E0D9 at y+4, radius 0.
+        /// Replaces the soft muddy halo that read as a gray strip under the sheet.
+        /// </summary>
+        private static void ApplyScorecardBottomEdge(GameObject sheetGo)
+        {
+            if (sheetGo == null)
+                return;
+
+            UiFactory.ClearChromeEffects(sheetGo);
+            var staleEdge = sheetGo.transform.Find("ScorecardBottomEdge");
+            if (staleEdge != null)
+                UiFactory.DestroyUiObject(staleEdge.gameObject);
+
+            var shadow = sheetGo.GetComponent<Shadow>() ?? sheetGo.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0.886f, 0.878f, 0.851f, 1f);
+            shadow.effectDistance = new Vector2(0f, -UiFactory.PilotPx(4f));
+            shadow.useGraphicAlpha = true;
+            shadow.enabled = true;
         }
 
         public static void ApplyGameplayCamera()
@@ -451,6 +1601,8 @@ namespace Yahtzee.UI
             var camera = Camera.main;
             if (camera == null)
                 return;
+
+            ApplyGameplayClearColor();
 
             var landscape = Screen.width > Screen.height;
             if (landscape)
@@ -463,10 +1615,11 @@ namespace Yahtzee.UI
             }
             else
             {
-                camera.fieldOfView = 42f;
+                // Slightly shallower than top-down so the wood rim reads closer to Pilot's rotateX≈46° plane.
+                camera.fieldOfView = 40f;
                 camera.transform.SetPositionAndRotation(
-                    new Vector3(0f, 6.1f, -2.35f),
-                    Quaternion.Euler(68f, 0f, 0f));
+                    new Vector3(0f, 5.55f, -2.85f),
+                    Quaternion.Euler(58f, 0f, 0f));
             }
 
             CoverTable(camera);
@@ -499,11 +1652,13 @@ namespace Yahtzee.UI
             var minZ = float.PositiveInfinity;
             var maxZ = float.NegativeInfinity;
             var hit = false;
-            for (var y = 0; y < 2; y++)
+            // Dense viewport grid — corner-only rays miss the bottom of tall phone frustums
+            // and left a camera-clear strip under Home / Roll.
+            for (var y = 0; y <= 8; y++)
             {
-                for (var x = 0; x < 2; x++)
+                for (var x = 0; x <= 8; x++)
                 {
-                    var ray = camera.ViewportPointToRay(new Vector3(x, y, 0f));
+                    var ray = camera.ViewportPointToRay(new Vector3(x / 8f, y / 8f, 0f));
                     if (!plane.Raycast(ray, out var distance))
                         continue;
 
@@ -523,7 +1678,7 @@ namespace Yahtzee.UI
             if (!hit)
                 return;
 
-            const float margin = 1.4f;
+            const float margin = 3.5f;
             var center = tableObject.transform.position;
             var halfX = Mathf.Max(Mathf.Abs(minX - center.x), Mathf.Abs(maxX - center.x)) + margin;
             var halfZ = Mathf.Max(Mathf.Abs(minZ - center.z), Mathf.Abs(maxZ - center.z)) + margin;
@@ -540,6 +1695,7 @@ namespace Yahtzee.UI
             if (reapplyCamera)
                 ApplyGameplayCamera();
 
+            EnsureDicePhysics();
             if (dicePhysics == null)
                 return;
 
@@ -594,13 +1750,22 @@ namespace Yahtzee.UI
                 _trayBinder.SetShelfTop(shelf.yMax);
             }
 
-            // One source of truth: same pit rect for visual crate + physics, then pedestal under south lip.
+            // Full crate (keep bay + pit) fills spacer; keep is the south board inside that rect.
             var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
             if (tray != null)
-                tray.ApplyNormalizedVisibleRect(pit);
+            {
+                var crate = Rect.MinMaxRect(pit.xMin, shelf.yMin, pit.xMax, pit.yMax);
+                var keepBand = shelf.height / Mathf.Max(0.001f, crate.height);
+                tray.SetKeepBandFraction(keepBand);
+                tray.ApplyNormalizedVisibleRect(crate);
+            }
 
             board.ApplyPlayZones(pit, shelf);
             board.AlignKeepBayToTray(shelf.height);
+
+            // Tray mesh moved — refresh white page hole so felt is not covered.
+            if (isActiveAndEnabled)
+                SyncGameplayPageFills();
         }
 
         private void EnsureTrayBinder()
@@ -624,61 +1789,86 @@ namespace Yahtzee.UI
 
             Canvas.ForceUpdateCanvases();
             var landscape = Screen.width > Screen.height;
-            var rollTop = landscape ? 0.11f : 0.1f;
-            if (_rollRect != null && TryRectToScreenNorm(_rollRect, out var roll))
-                rollTop = Mathf.Clamp(roll.yMax, 0.05f, 0.35f);
+
+            // Crate fills the gap: just under the scorecard → just above Home / Roll.
+            float footerTop = landscape ? 0.11f : 0.10f;
+            if (_footerRect != null && TryRectToScreenNorm(_footerRect, out var footer))
+                footerTop = Mathf.Clamp(footer.yMax, 0.05f, 0.38f);
+            else if (_rollRect != null && TryRectToScreenNorm(_rollRect, out var roll))
+                footerTop = Mathf.Clamp(roll.yMax, 0.05f, 0.38f);
 
             float sheetBottom;
-            float sheetTop;
             float sheetLeft;
             if (_sheetRect != null && TryRectToScreenNorm(_sheetRect, out var sheet))
             {
                 sheetBottom = sheet.yMin;
-                sheetTop = sheet.yMax;
                 sheetLeft = sheet.xMin;
             }
             else
             {
                 sheetBottom = landscape ? 0.2f : 0.5f;
-                sheetTop = 0.9f;
                 sheetLeft = landscape ? 0.64f : 0f;
             }
 
+            // Free band under scorecard → above Home/Roll. Authored tray then refines
+            // in screen space (with north clearance) against this rect.
+            const float gapBelowSheet = 0.010f;
+            const float gapAboveFooter = 0.008f;
+            const float shelfFrac = 0.22f;
+
             float left;
             float right;
-            float shelfBottom;
-            float shelfTop;
-            float pitBottom;
-            float pitTop;
+            float crateBottom;
+            float crateTop;
 
-            // Keep bay under the crate: room for nests above the roll chrome.
-            const float shelfHeight = 0.09f;
-            const float gap = 0.008f;
-            shelfBottom = Mathf.Clamp(rollTop + gap, 0.08f, 0.26f);
-            shelfTop = shelfBottom + shelfHeight;
+            // Vertical always from sheet/footer — BoardSpacer must not shrink the band.
+            crateBottom = footerTop + gapAboveFooter;
+            crateTop = Mathf.Clamp(sheetBottom - gapBelowSheet, crateBottom + 0.20f, 0.92f);
 
-            const float uiClearance = 0.02f;
             if (landscape)
             {
-                // Free column: left screen edge → score sheet (keep margins so walls stay on-screen).
+                // Tray sits left of the scorecard column.
                 left = 0.02f;
                 right = Mathf.Clamp(sheetLeft - 0.02f, left + 0.32f, 0.72f);
-                pitTop = Mathf.Min(0.82f, 1f - 0.14f);
-                if (shelfTop > pitTop - 0.22f)
-                    shelfTop = Mathf.Max(shelfBottom + 0.06f, pitTop - 0.22f);
-                pitBottom = shelfTop + gap;
+            }
+            else if (_sheetRect != null && TryRectToScreenNorm(_sheetRect, out var sheetNorm))
+            {
+                // Portrait: match scorecard width so rails don't stick past the sheet.
+                var insetX = Mathf.Max(0.010f, sheetNorm.width * 0.02f);
+                left = Mathf.Clamp01(sheetNorm.xMin + insetX);
+                right = Mathf.Clamp01(sheetNorm.xMax - insetX);
+            }
+            else if (_boardSpacerRect != null && TryRectToScreenNorm(_boardSpacerRect, out var spacer)
+                && spacer.width > 0.2f && spacer.height > 0.12f)
+            {
+                var insetX = spacer.width * 0.02f;
+                left = Mathf.Clamp01(spacer.xMin + insetX);
+                right = Mathf.Clamp01(spacer.xMax - insetX);
             }
             else
             {
-                left = 0.03f;
-                right = 0.97f;
-                pitTop = Mathf.Clamp(sheetBottom - uiClearance, 0.28f, 0.92f);
-                if (shelfTop > pitTop - 0.22f)
-                    shelfTop = Mathf.Max(shelfBottom + 0.06f, pitTop - 0.22f);
-                pitBottom = shelfTop + gap;
+                left = 0.06f;
+                right = 0.94f;
             }
 
-            if (right - left < 0.18f || shelfTop <= shelfBottom || pitTop <= pitBottom)
+            if (right - left < 0.18f || crateTop - crateBottom < 0.20f)
+                return false;
+
+            var crateHeight = crateTop - crateBottom;
+            var shelfHeight = Mathf.Clamp(crateHeight * shelfFrac, 0.055f, 0.11f);
+            var shelfBottom = crateBottom;
+            var shelfTop = shelfBottom + shelfHeight;
+            // Pit starts at the keep bay's north face (shelf IS the south board).
+            var pitBottom = shelfTop;
+            var pitTop = crateTop;
+            if (pitTop - pitBottom < 0.14f)
+            {
+                shelfHeight = Mathf.Max(0.05f, crateHeight - 0.14f);
+                shelfTop = shelfBottom + shelfHeight;
+                pitBottom = shelfTop;
+            }
+
+            if (shelfTop <= shelfBottom || pitTop <= pitBottom)
                 return false;
 
             _playLeft = left;
@@ -694,22 +1884,21 @@ namespace Yahtzee.UI
                 _sheetImage = _sheetRect.GetComponent<Image>();
             if (_sheetImage != null)
             {
-                _sheetImage.sprite = UiFactory.PanelSprite;
+                _sheetImage.sprite = UiFactory.PilotPanelSprite;
                 _sheetImage.type = Image.Type.Sliced;
                 _sheetImage.color = SheetBodyColor;
-                UiFactory.ClearChromeEffects(_sheetImage.gameObject);
-                UiFactory.EnsureSoftShadow(_sheetImage.gameObject);
+                ApplyScorecardBottomEdge(_sheetImage.gameObject);
             }
 
             if (_scoreStripTray == null && _scoreStripRect != null)
                 _scoreStripTray = _scoreStripRect.GetComponent<Image>();
             if (_scoreStripTray != null)
             {
-                _scoreStripTray.sprite = UiFactory.PanelSprite;
-                _scoreStripTray.type = Image.Type.Sliced;
-                _scoreStripTray.color = StripTrayColor;
+                // Chips float on the white screen fill — no tray panel.
+                _scoreStripTray.sprite = UiFactory.SolidSprite;
+                _scoreStripTray.type = Image.Type.Simple;
+                _scoreStripTray.color = new Color(1f, 1f, 1f, 0f);
                 UiFactory.ClearChromeEffects(_scoreStripTray.gameObject);
-                UiFactory.EnsureSoftShadow(_scoreStripTray.gameObject);
             }
         }
 
@@ -722,7 +1911,7 @@ namespace Yahtzee.UI
             DestroyChild(_sheetRect, "Totals");
             DestroyChild(_sheetRect, "Section_Яцзы");
 
-            var columns = _sheetRect.Find("Columns");
+            var columns = _sheetRect.Find("ScoreGrid") ?? _sheetRect.Find("Columns");
             if (columns != null)
             {
                 for (var i = 0; i < columns.childCount; i++)
@@ -917,52 +2106,98 @@ namespace Yahtzee.UI
 
         private ScoreRowUI CreateScoreRow(Transform parent, YahtzeeCategory category, int stripe)
         {
+            var prefabCell = UiFactory.CreateScoreCell(parent, category.ToString());
+            if (prefabCell != null)
+                return BindScoreRowFromPrefab(prefabCell, category, stripe);
+
             var rowObject = new GameObject(category.ToString(), typeof(RectTransform), typeof(Image), typeof(Button), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             rowObject.layer = gameObject.layer;
             rowObject.transform.SetParent(parent, false);
             var background = rowObject.GetComponent<Image>();
-            background.sprite = UiFactory.RoundSprite;
-            background.type = Image.Type.Sliced;
-            background.color = stripe % 2 == 0 ? RowStripeA : RowStripeB;
+            background.color = RowStripeA;
             background.raycastTarget = true;
+            UiFactory.EnsureRoundedImage(rowObject).Configure(12f, 96, 48, false);
 
             var rowButton = rowObject.GetComponent<Button>();
             rowButton.targetGraphic = background;
             rowButton.transition = Selectable.Transition.None;
 
             var rowLayout = rowObject.GetComponent<HorizontalLayoutGroup>();
-            rowLayout.padding = new RectOffset(10, 10, 4, 4);
-            rowLayout.spacing = 8f;
+            // Figma score cell: px-12, content vertically centered, icon/name left-aligned.
+            rowLayout.padding = new RectOffset(12, 12, 0, 0);
+            rowLayout.spacing = 6f;
             rowLayout.childAlignment = TextAnchor.MiddleLeft;
             rowLayout.childControlWidth = true;
-            rowLayout.childControlHeight = true;
+            rowLayout.childControlHeight = false;
             rowLayout.childForceExpandWidth = false;
-            rowLayout.childForceExpandHeight = true;
+            rowLayout.childForceExpandHeight = false;
 
             var rowElement = rowObject.GetComponent<LayoutElement>();
+            rowElement.minWidth = 0f;
+            rowElement.preferredWidth = -1f;
             rowElement.flexibleWidth = 1f;
             rowElement.flexibleHeight = 1f;
-            rowElement.minHeight = 52f;
-            rowElement.preferredHeight = 60f;
+            rowElement.minHeight = 48.5f;
+            rowElement.preferredHeight = 48.5f;
 
-            var caption = UiFactory.CreateAutoLabel(rowObject.transform, "Name", CategoryLabel(category), TextAlignmentOptions.MidlineLeft);
-            LockCategoryFont(caption);
+            // Left meta: icon over category name (Figma cell).
+            var meta = new GameObject("Meta", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            meta.layer = gameObject.layer;
+            meta.transform.SetParent(rowObject.transform, false);
+            var metaLayout = meta.GetComponent<VerticalLayoutGroup>();
+            metaLayout.spacing = 2f;
+            metaLayout.padding = new RectOffset(0, 0, 0, 0);
+            metaLayout.childAlignment = TextAnchor.UpperLeft;
+            metaLayout.childControlWidth = true;
+            metaLayout.childControlHeight = true;
+            metaLayout.childForceExpandWidth = false;
+            metaLayout.childForceExpandHeight = false;
+            var metaElement = meta.GetComponent<LayoutElement>();
+            metaElement.flexibleWidth = 1f;
+            metaElement.minWidth = 0f;
+            metaElement.preferredWidth = -1f;
+            metaElement.minHeight = 37f;
+            metaElement.preferredHeight = 37f;
+            metaElement.flexibleHeight = 0f;
+
+            var iconGo = new GameObject("Icon", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            iconGo.layer = gameObject.layer;
+            iconGo.transform.SetParent(meta.transform, false);
+            var icon = iconGo.GetComponent<Image>();
+            icon.sprite = CategoryIconSprite(category);
+            icon.preserveAspect = true;
+            icon.raycastTarget = false;
+            icon.color = Color.white;
+            ApplyCategoryIconSize(icon, category);
+
+            var caption = UiFactory.CreateFigmaLabel(
+                meta.transform,
+                "Name",
+                CategoryLabel(category),
+                10f,
+                FontWeight.Medium,
+                UIThemeConfig.TextMuted,
+                TextAlignmentOptions.MidlineLeft);
             var captionElement = caption.gameObject.AddComponent<LayoutElement>();
             captionElement.flexibleWidth = 1f;
-            captionElement.minWidth = 88f;
-            captionElement.preferredWidth = 160f;
+            captionElement.minHeight = 15f;
+            captionElement.preferredHeight = 15f;
+            caption.overflowMode = TextOverflowModes.Ellipsis;
+            caption.textWrappingMode = TextWrappingModes.NoWrap;
+            caption.fontSize = 10f;
 
-            // Score sits on the row itself so it can flush to the cell's right edge.
-            var value = UiFactory.CreateAutoLabel(
+            var value = UiFactory.CreateFigmaLabel(
                 rowObject.transform,
                 "Value",
                 string.Empty,
-                TextAlignmentOptions.Right);
-            LockCategoryFont(value);
+                18f,
+                FontWeight.Bold,
+                ScoreIdleColor,
+                TextAlignmentOptions.MidlineRight);
             value.enableAutoSizing = false;
             var valueElement = value.gameObject.AddComponent<LayoutElement>();
             valueElement.minWidth = 36f;
-            valueElement.preferredWidth = 52f;
+            valueElement.preferredWidth = 48f;
             valueElement.flexibleWidth = 0f;
             valueElement.minHeight = 28f;
 
@@ -972,7 +2207,111 @@ namespace Yahtzee.UI
                 rowButton = rowButton,
                 rowBackground = background,
                 valuePlate = null,
+                categoryIcon = icon,
                 scoreValueText = value,
+                nameLabel = caption,
+                stripe = stripe
+            };
+        }
+
+        private ScoreRowUI BindScoreRowFromPrefab(GameObject rowObject, YahtzeeCategory category, int stripe)
+        {
+            var background = rowObject.GetComponent<Image>();
+            if (background != null)
+            {
+                background.color = RowStripeA;
+                background.raycastTarget = true;
+                UiFactory.EnsureRoundedImage(rowObject).Configure(12f, 96, 48, false);
+            }
+
+            var rowButton = rowObject.GetComponent<Button>() ?? rowObject.AddComponent<Button>();
+            if (background != null)
+                rowButton.targetGraphic = background;
+            rowButton.transition = Selectable.Transition.None;
+
+            var rowLayout = rowObject.GetComponent<HorizontalLayoutGroup>();
+            if (rowLayout != null)
+            {
+                rowLayout.padding = new RectOffset(12, 12, 0, 0);
+                rowLayout.spacing = 6f;
+                rowLayout.childAlignment = TextAnchor.MiddleLeft;
+                rowLayout.childControlWidth = true;
+                rowLayout.childControlHeight = true;
+                rowLayout.childForceExpandWidth = false;
+                rowLayout.childForceExpandHeight = false;
+            }
+
+            var rowElement = rowObject.GetComponent<LayoutElement>() ?? rowObject.AddComponent<LayoutElement>();
+            rowElement.minWidth = 0f;
+            rowElement.preferredWidth = -1f;
+            rowElement.flexibleWidth = 1f;
+            rowElement.flexibleHeight = 1f;
+            rowElement.minHeight = 48.5f;
+            rowElement.preferredHeight = 48.5f;
+
+            var meta = rowObject.transform.Find("Meta");
+            if (meta != null)
+            {
+                var metaLe = meta.GetComponent<LayoutElement>() ?? meta.gameObject.AddComponent<LayoutElement>();
+                metaLe.minWidth = 0f;
+                metaLe.preferredWidth = -1f;
+                metaLe.flexibleWidth = 1f;
+
+                var metaLayout = meta.GetComponent<VerticalLayoutGroup>();
+                if (metaLayout != null)
+                {
+                    metaLayout.spacing = 2f;
+                    metaLayout.padding = new RectOffset(0, 0, 0, 0);
+                    metaLayout.childAlignment = TextAnchor.UpperLeft;
+                    metaLayout.childControlWidth = true;
+                    metaLayout.childControlHeight = true;
+                    metaLayout.childForceExpandWidth = false;
+                    metaLayout.childForceExpandHeight = false;
+                }
+            }
+
+            var icon = rowObject.transform.Find("Meta/Icon")?.GetComponent<Image>();
+            if (icon != null)
+            {
+                icon.sprite = CategoryIconSprite(category);
+                icon.preserveAspect = true;
+                icon.raycastTarget = false;
+                icon.color = Color.white;
+                ApplyCategoryIconSize(icon, category);
+            }
+
+            var caption = rowObject.transform.Find("Meta/Name")?.GetComponent<TextMeshProUGUI>();
+            if (caption != null)
+            {
+                caption.text = CategoryLabel(category);
+                caption.fontSize = 10f;
+                caption.fontWeight = FontWeight.Medium;
+                caption.color = UIThemeConfig.TextMuted;
+                caption.alignment = TextAlignmentOptions.MidlineLeft;
+                caption.overflowMode = TextOverflowModes.Ellipsis;
+                caption.textWrappingMode = TextWrappingModes.NoWrap;
+            }
+
+            var value = rowObject.transform.Find("Value")?.GetComponent<TextMeshProUGUI>();
+            if (value != null)
+            {
+                value.text = string.Empty;
+                value.fontSize = 18f;
+                value.fontWeight = FontWeight.Bold;
+                value.color = ScoreIdleColor;
+                value.alignment = TextAlignmentOptions.MidlineRight;
+                value.enableAutoSizing = false;
+            }
+
+            return new ScoreRowUI
+            {
+                category = category,
+                rowButton = rowButton,
+                rowBackground = background,
+                valuePlate = null,
+                categoryIcon = icon,
+                scoreValueText = value,
+                nameLabel = caption,
                 stripe = stripe
             };
         }
@@ -1019,19 +2358,19 @@ namespace Yahtzee.UI
         {
             switch (category)
             {
-                case YahtzeeCategory.Ones: return "Единицы";
-                case YahtzeeCategory.Twos: return "Двойки";
-                case YahtzeeCategory.Threes: return "Тройки";
-                case YahtzeeCategory.Fours: return "Четвёрки";
-                case YahtzeeCategory.Fives: return "Пятёрки";
-                case YahtzeeCategory.Sixes: return "Шестёрки";
-                case YahtzeeCategory.ThreeOfAKind: return "Тройка";
-                case YahtzeeCategory.FourOfAKind: return "Каре";
-                case YahtzeeCategory.FullHouse: return "Фулл-хаус";
-                case YahtzeeCategory.SmallStraight: return "Малый стрит";
-                case YahtzeeCategory.LargeStraight: return "Большой стрит";
-                case YahtzeeCategory.Yahtzee: return YahtzeeConfig.Current.GameName;
-                case YahtzeeCategory.Chance: return "Шанс";
+                case YahtzeeCategory.Ones: return GameText.Get("ui.categories.ones");
+                case YahtzeeCategory.Twos: return GameText.Get("ui.categories.twos");
+                case YahtzeeCategory.Threes: return GameText.Get("ui.categories.threes");
+                case YahtzeeCategory.Fours: return GameText.Get("ui.categories.fours");
+                case YahtzeeCategory.Fives: return GameText.Get("ui.categories.fives");
+                case YahtzeeCategory.Sixes: return GameText.Get("ui.categories.sixes");
+                case YahtzeeCategory.ThreeOfAKind: return GameText.Get("ui.categories.three_of_a_kind");
+                case YahtzeeCategory.FourOfAKind: return GameText.Get("ui.categories.four_of_a_kind");
+                case YahtzeeCategory.FullHouse: return GameText.Get("ui.categories.full_house");
+                case YahtzeeCategory.SmallStraight: return GameText.Get("ui.categories.small_straight");
+                case YahtzeeCategory.LargeStraight: return GameText.Get("ui.categories.large_straight");
+                case YahtzeeCategory.Yahtzee: return GameText.Get("ui.categories.yahtzee");
+                case YahtzeeCategory.Chance: return GameText.Get("ui.categories.chance");
                 default: return category.ToString();
             }
         }
@@ -1039,6 +2378,10 @@ namespace Yahtzee.UI
         public override void Show()
         {
             base.Show();
+            // Stale Offline block sits under Gameplay on the root canvas and shows through
+            // transparent areas ("Проверьте интернет" behind the scorecard).
+            if (NetworkManager.Instance == null || !NetworkManager.Instance.ActiveMatchId.HasValue)
+                FeedbackOverlay.Instance?.DismissForLocalPlay();
             var board = UnityEngine.Object.FindAnyObjectByType<GameBoardController>();
             if (board != null)
                 board.ApplyPlayerTrayStyle(force: true);
@@ -1051,7 +2394,11 @@ namespace Yahtzee.UI
 
         public override void Hide()
         {
-            RestoreCanvasSafeArea(GetComponentInParent<Canvas>());
+            // Gameplay switches CanvasScaler to Pilot 375×840. Restore menu 1080 ref
+            // before MainMenu/OnEnable restyles icons & TMP — otherwise everything blows up.
+            var canvas = GetComponentInParent<Canvas>();
+            UiFactory.FitCanvas(canvas);
+            RestoreCanvasSafeArea(canvas);
             base.Hide();
         }
 
@@ -1184,7 +2531,7 @@ namespace Yahtzee.UI
                 if (committed.HasValue)
                 {
                     PaintRow(row, selected, true, tutorialTarget, false);
-                    WriteScore(row.scoreValueText, committed.Value, CommittedScoreColor, true);
+                    WriteScore(row.scoreValueText, committed.Value, CommittedScoreColor, true, false);
                     if (row.rowButton != null)
                         row.rowButton.interactable = false;
                     continue;
@@ -1194,11 +2541,11 @@ namespace Yahtzee.UI
                 {
                     var hint = DiceGameEngine.CalculateScore(row.category, dice, _shownSheet ?? _scorecard);
                     var valuable = hint > 0;
+                    // Figma: active only when the cell can be written for points (or selected/tutorial).
+                    var active = valuable || selected || tutorialTarget;
                     PaintRow(row, selected, false, tutorialTarget, valuable);
-                    var hintColor = selected || tutorialTarget
-                        ? UIThemeConfig.TextAccent
-                        : (valuable ? UIThemeConfig.ScoreHint : HintScoreColor);
-                    WriteScore(row.scoreValueText, hint, hintColor, false);
+                    var hintColor = active ? UIThemeConfig.ScoreHint : ScoreIdleColor;
+                    WriteScore(row.scoreValueText, hint, hintColor, false, valuable);
                     if (row.rowButton != null)
                     {
                         var canPick = canControl;
@@ -1211,7 +2558,8 @@ namespace Yahtzee.UI
 
                 PaintRow(row, selected, false, tutorialTarget, false);
 
-                WriteHint(row.scoreValueText, "–");
+                // Figma idle cells show muted numeric 0 (#9CA3AF).
+                WriteScore(row.scoreValueText, 0, ScoreIdleColor, false, false);
 
                 if (row.rowButton != null)
                     row.rowButton.interactable = false;
@@ -1223,8 +2571,8 @@ namespace Yahtzee.UI
             if (_commitLabel != null)
             {
                 _commitLabel.text = _hasSelection
-                    ? "Записать: " + CategoryLabel(_selectedCategory)
-                    : "Записать";
+                    ? GameText.Format("ui.gameplay.commit_category", CategoryLabel(_selectedCategory))
+                    : GameText.Get("ui.gameplay.commit");
             }
 
             if (_commitButton != null)
@@ -1233,6 +2581,7 @@ namespace Yahtzee.UI
                 if (_commitButton.gameObject.activeSelf != showCommit)
                     _commitButton.gameObject.SetActive(showCommit);
                 _commitButton.interactable = showCommit;
+                SyncCommitSoftGlow(showCommit);
             }
 
             if (_tutorial)
@@ -1240,17 +2589,30 @@ namespace Yahtzee.UI
             RaiseCommitOverTutorialHint();
 
             var opponentTurn = OpponentIsPlaying() || ActionsLocked;
-            if (rollsLeftText != null && !opponentTurn)
-                rollsLeftText.text = RollCaption(rollsLeft, AnyDieKept());
+            RefreshRollChrome(rollsLeft, AnyDieKept(), opponentTurn);
             if (rollDiceButton != null)
             {
                 if (rollDiceButton.gameObject.activeSelf == opponentTurn)
                     rollDiceButton.gameObject.SetActive(!opponentTurn);
+                // After both rerolls (rollsLeft == 0) the button stays visible but disabled/gray.
                 rollDiceButton.interactable = !opponentTurn && !_busy && rollsLeft > 0 && !ActionsLocked;
             }
 
-            if (_opponentTurnLabel != null && _opponentTurnLabel.gameObject.activeSelf != opponentTurn)
-                _opponentTurnLabel.gameObject.SetActive(opponentTurn);
+            if (_opponentTurnLabel != null)
+            {
+                // Occupy the same flex slot as BtnRoll so BtnHome (exit) stays put.
+                var labelLe = _opponentTurnLabel.GetComponent<LayoutElement>();
+                if (labelLe != null)
+                {
+                    labelLe.flexibleWidth = 1f;
+                    labelLe.minHeight = UiFactory.PilotPx(60f);
+                    labelLe.preferredHeight = UiFactory.PilotPx(60f);
+                    labelLe.ignoreLayout = false;
+                }
+
+                if (_opponentTurnLabel.gameObject.activeSelf != opponentTurn)
+                    _opponentTurnLabel.gameObject.SetActive(opponentTurn);
+            }
 
             RefreshScoreboard();
             Canvas.ForceUpdateCanvases();
@@ -1271,13 +2633,16 @@ namespace Yahtzee.UI
                 var match = PassAndPlayManager.Active;
                 for (var index = 0; index < match.PlayerCount && index < slots.Length; index++)
                 {
+                    var active = !match.AwaitingHandoff && !match.MatchOver && index == match.CurrentIndex;
                     slots[index] = new PlayerScoreSlot
                     {
-                        Name = WithTurnClock(match.NameOf(index), !match.AwaitingHandoff && !match.MatchOver && index == match.CurrentIndex),
+                        Name = match.NameOf(index),
                         Score = match.Sheets[index].GetTotalScore(),
                         Visible = true,
-                        Active = !match.AwaitingHandoff && !match.MatchOver && index == match.CurrentIndex,
-                        Local = index == match.CurrentIndex
+                        Active = active,
+                        Local = index == match.CurrentIndex,
+                        // Pass & Play has no turn deadline — hide clock.
+                        ClockSeconds = -1
                     };
                 }
 
@@ -1291,13 +2656,15 @@ namespace Yahtzee.UI
                 for (var index = 0; index < radio.PlayerCount && index < slots.Length; index++)
                 {
                     var sheet = radio.SheetForSeat(index);
+                    var active = radio.TurnSeat == index;
                     slots[index] = new PlayerScoreSlot
                     {
-                        Name = WithTurnClock(radio.NameOf(index), radio.TurnSeat == index),
+                        Name = radio.NameOf(index),
                         Score = sheet.GetTotalScore(),
                         Visible = true,
-                        Active = radio.TurnSeat == index,
-                        Local = index == radio.LocalSeat
+                        Active = active,
+                        Local = index == radio.LocalSeat,
+                        ClockSeconds = TurnClockSecondsForSeat(active, isBot: false)
                     };
                 }
 
@@ -1311,13 +2678,15 @@ namespace Yahtzee.UI
                 for (var index = 0; index < table.PlayerCount && index < slots.Length; index++)
                 {
                     var sheet = table.SheetForSeat(index);
+                    var active = table.TurnSeat == index;
                     slots[index] = new PlayerScoreSlot
                     {
-                        Name = WithTurnClock(table.NameOf(index), table.TurnSeat == index),
+                        Name = table.NameOf(index),
                         Score = sheet.GetTotalScore(),
                         Visible = true,
-                        Active = table.TurnSeat == index,
-                        Local = index == table.LocalSeat
+                        Active = active,
+                        Local = index == table.LocalSeat,
+                        ClockSeconds = TurnClockSecondsForSeat(active, isBot: false)
                     };
                 }
 
@@ -1330,19 +2699,22 @@ namespace Yahtzee.UI
                 var playerTurn = _ourTurn && !_botTurn;
                 slots[0] = new PlayerScoreSlot
                 {
-                    Name = WithTurnClock("Вы", playerTurn),
+                    Name = GameText.Get("ui.common.you"),
                     Score = _scorecard.GetTotalScore(),
                     Visible = true,
                     Active = playerTurn,
-                    Local = true
+                    Local = true,
+                    // Vs bot / tutorial: no turn time limit.
+                    ClockSeconds = -1
                 };
                 slots[1] = new PlayerScoreSlot
                 {
-                    Name = WithTurnClock(_tutorial ? "Тренер" : "Бот", _botTurn),
+                    Name = GameText.Get(_tutorial ? "ui.gameplay.coach" : "ui.common.bot"),
                     Score = _botScorecard.GetTotalScore(),
                     Visible = true,
                     Active = _botTurn,
-                    Bot = true
+                    Bot = true,
+                    ClockSeconds = -1
                 };
                 _scoreStrip.Show(slots);
                 return;
@@ -1352,11 +2724,12 @@ namespace Yahtzee.UI
             {
                 slots[0] = new PlayerScoreSlot
                 {
-                    Name = WithTurnClock("Вы", _ourTurn),
+                    Name = GameText.Get("ui.common.you"),
                     Score = _scorecard.GetTotalScore(),
                     Visible = true,
                     Active = _ourTurn,
-                    Local = true
+                    Local = true,
+                    ClockSeconds = TurnClockSecondsForSeat(_ourTurn, isBot: false)
                 };
             }
             else
@@ -1367,17 +2740,50 @@ namespace Yahtzee.UI
                     var turn = IsSeatTurn(seat);
                     slots[index] = new PlayerScoreSlot
                     {
-                        Name = WithTurnClock(SeatName(seat), turn),
+                        Name = SeatName(seat),
                         Score = seat.IsLocal ? _scorecard.GetTotalScore() : seat.Score,
                         Visible = true,
                         Active = turn,
                         Local = seat.IsLocal,
-                        Bot = seat.IsBot
+                        Bot = seat.IsBot,
+                        ClockSeconds = TurnClockSecondsForSeat(turn, seat.IsBot)
                     };
                 }
             }
 
             _scoreStrip.Show(slots);
+        }
+
+        /// <summary>
+        /// Shows the turn clock only for timed seats. Bots / offline never get a countdown.
+        /// Online uses server <see cref="_clockShown"/>; if missing, falls back to a local 30s tick.
+        /// </summary>
+        private int TurnClockSecondsForSeat(bool isTurn, bool isBot)
+        {
+            if (!isTurn || isBot)
+                return -1;
+
+            if (_clockShown >= 0)
+                return _clockShown;
+
+            if (_online)
+            {
+                EnsureLocalTurnClockFallback();
+                return _clockShown >= 0 ? _clockShown : -1;
+            }
+
+            return -1;
+        }
+
+        private void EnsureLocalTurnClockFallback()
+        {
+            if (_clockShown >= 0 || !_online || _localClockFallbackArmed)
+                return;
+
+            _localClockFallbackArmed = true;
+            // Server did not provide TurnExpiresAt yet — show a local 30s countdown until sync.
+            var expires = DateTime.UtcNow.AddSeconds(30).ToString("o", CultureInfo.InvariantCulture);
+            StartTurnClock(expires);
         }
 
         private bool IsSeatTurn(TrackedSeat seat)
@@ -1394,9 +2800,9 @@ namespace Yahtzee.UI
                 return seat.Name;
 
             if (seat.IsLocal)
-                return "Вы";
+                return GameText.Get("ui.common.you");
 
-            return seat.IsBot ? "Бот" : "Игрок";
+            return seat.IsBot ? GameText.Get("ui.common.bot") : GameText.Get("ui.gameplay.player_default");
         }
 
         private string WithTurnClock(string name, bool active)
@@ -1404,7 +2810,7 @@ namespace Yahtzee.UI
             if (!active || _clockShown < 0)
                 return name;
 
-            var nick = string.IsNullOrWhiteSpace(name) ? "Игрок" : name.Trim();
+            var nick = string.IsNullOrWhiteSpace(name) ? GameText.Get("ui.gameplay.player_default") : name.Trim();
             var clock = _clockShown.ToString(CultureInfo.InvariantCulture);
             // Keep seconds visible on narrow strip cards — shorten nick, never the timer.
             const int maxNick = 12;
@@ -1736,9 +3142,9 @@ namespace Yahtzee.UI
             _handoffReturnsToMenu = matchOver;
             _ourTurn = false;
             var body = matchOver
-                ? "Партия окончена\n" + PassAndPlayManager.Active.StandingsText()
-                : "Ход игрока " + playerName + ".\nПередайте устройство!";
-            SetHandoff(body, matchOver ? "В меню" : "Я готов, поехали!", true);
+                ? GameText.Get("ui.pass_play.handoff_over") + "\n" + PassAndPlayManager.Active.StandingsText()
+                : GameText.Format("ui.pass_play.handoff_turn", playerName);
+            SetHandoff(body, matchOver ? GameText.Get("ui.common.to_menu") : GameText.Get("ui.pass_play.ready"), true);
         }
 
         private void PresentLocalFinish()
@@ -1776,7 +3182,7 @@ namespace Yahtzee.UI
             }
 
             rows.Sort((a, b) => b.Score.CompareTo(a.Score));
-            MatchResultsBridge.Present(rows, "Партия окончена", false);
+            MatchResultsBridge.Present(rows, GameText.Get("ui.gameplay.match_over"), false);
         }
 
         private void PresentPassAndPlayResults(PassAndPlayManager match)
@@ -1794,7 +3200,7 @@ namespace Yahtzee.UI
 
             rows.Sort((a, b) => b.Score.CompareTo(a.Score));
             PassAndPlayManager.Close();
-            MatchResultsBridge.Present(rows, "Партия окончена", false);
+            MatchResultsBridge.Present(rows, GameText.Get("ui.gameplay.match_over"), false);
         }
 
         private void PresentBotResults()
@@ -1806,19 +3212,19 @@ namespace Yahtzee.UI
             {
                 new MatchResultRow
                 {
-                    Nickname = "Вы",
+                    Nickname = GameText.Get("ui.common.you"),
                     Score = playerScore,
                     IsLocal = true
                 },
                 new MatchResultRow
                 {
-                    Nickname = "Бот",
+                    Nickname = GameText.Get("ui.common.bot"),
                     Score = botScore,
                     IsBot = true
                 }
             };
             rows.Sort((a, b) => b.Score.CompareTo(a.Score));
-            MatchResultsBridge.Present(rows, won ? "Победа!" : "Партия окончена", true, () =>
+            MatchResultsBridge.Present(rows, GameText.Get(won ? "ui.gameplay.victory" : "ui.gameplay.match_over"), true, () =>
             {
                 PrepareBotChoice();
                 if (UIManager.Instance != null)
@@ -1844,19 +3250,25 @@ namespace Yahtzee.UI
             rect.offsetMax = Vector2.zero;
             rect.localScale = Vector3.one;
 
-            var label = UiFactory.CreateLabel(_handoffRoot.transform, "Prompt", "Ход игрока", 32, TextAnchor.MiddleCenter);
-            label.resizeTextForBestFit = true;
-            label.resizeTextMinSize = 18;
-            label.resizeTextMaxSize = 40;
-            label.horizontalOverflow = HorizontalWrapMode.Wrap;
-            label.verticalOverflow = VerticalWrapMode.Overflow;
+            var label = UiFactory.CreateFigmaLabel(
+                _handoffRoot.transform,
+                "Prompt",
+                GameText.Get("ui.pass_play.prompt_default"),
+                18f,
+                FontWeight.Bold,
+                UIThemeConfig.TextPrimary,
+                TextAlignmentOptions.Center);
+            label.textWrappingMode = TextWrappingModes.Normal;
+            label.overflowMode = TextOverflowModes.Overflow;
+            label.fontSize = UiFactory.PilotPx(18f);
             UiFactory.Place(label.rectTransform, 0.08f, 0.42f, 0.92f, 0.78f);
             _handoffLabel = label;
 
-            var button = UiFactory.CreateButton(_handoffRoot.transform, "Я готов, поехали!");
+            var button = UiFactory.CreatePrimaryButton(_handoffRoot.transform, GameText.Get("ui.pass_play.ready"));
+            button.gameObject.name = "BtnHandoffReady";
             UiFactory.StyleAccent(button);
             UiFactory.Place(button.GetComponent<RectTransform>(), 0.12f, 0.18f, 0.88f, 0.34f);
-            _handoffButtonLabel = button.GetComponentInChildren<Text>();
+            _handoffButtonLabel = button.GetComponentInChildren<TextMeshProUGUI>(true);
             button.onClick.AddListener(OnHandoffClicked);
             _handoffRoot.SetActive(false);
         }
@@ -2007,6 +3419,7 @@ namespace Yahtzee.UI
             if (_online)
                 return;
 
+            FeedbackOverlay.Instance?.DismissForLocalPlay();
             _seenMatchId = 0;
             _scorecard.Reset();
             _botScorecard.Reset();
@@ -2067,44 +3480,37 @@ namespace Yahtzee.UI
             if (_difficultyRoot != null)
                 return;
 
-            _difficultyRoot = new GameObject("BotDifficulty", typeof(RectTransform), typeof(Image));
+            var existing = transform.Find("BotDifficulty");
+            if (existing != null)
+            {
+                if (Application.isPlaying)
+                    Destroy(existing.gameObject);
+                else
+                    DestroyImmediate(existing.gameObject);
+            }
+
+            var modalGo = UiFactory.CreateBotDifficultyModal(transform);
+            if (modalGo == null)
+                modalGo = BotDifficultyModalBuilder.BuildRuntime(transform);
+
+            _difficultyRoot = modalGo;
+            _difficultyRoot.name = "BotDifficulty";
             _difficultyRoot.layer = gameObject.layer;
-            _difficultyRoot.transform.SetParent(transform, false);
-            var shade = _difficultyRoot.GetComponent<Image>();
-            shade.color = new Color(0.1f, 0.14f, 0.22f, 0.42f);
-            shade.raycastTarget = true;
             var root = _difficultyRoot.GetComponent<RectTransform>();
             root.anchorMin = Vector2.zero;
             root.anchorMax = Vector2.one;
             root.offsetMin = Vector2.zero;
             root.offsetMax = Vector2.zero;
+            root.anchoredPosition = Vector2.zero;
+            root.sizeDelta = Vector2.zero;
 
-            var card = new GameObject("Card", typeof(RectTransform), typeof(Image));
-            card.layer = gameObject.layer;
-            card.transform.SetParent(_difficultyRoot.transform, false);
-            card.GetComponent<Image>().color = UIThemeConfig.PanelBgSolid;
-            UiFactory.EnsureSoftShadow(card);
-            UiFactory.Place(card.GetComponent<RectTransform>(), 0.16f, 0.22f, 0.84f, 0.78f);
-
-            var title = UiFactory.CreateLabel(card.transform, "Title", "Сложность бота", 36, TextAnchor.MiddleCenter);
-            UiFactory.Place(title.rectTransform, 0.08f, 0.78f, 0.92f, 0.94f);
-            var hint = UiFactory.CreateLabel(card.transform, "Hint", "Выберите, с кем играть", 22, TextAnchor.MiddleCenter);
-            UiFactory.Place(hint.rectTransform, 0.08f, 0.64f, 0.92f, 0.76f);
-
-            var beginner = UiFactory.CreateButton(card.transform, "Новичок");
-            UiFactory.Place(beginner.GetComponent<RectTransform>(), 0.1f, 0.42f, 0.9f, 0.58f);
-            UiFactory.StyleAccent(beginner);
-            beginner.onClick.AddListener(() => StartBotMatch(AIDifficulty.Beginner));
-
-            var professional = UiFactory.CreateButton(card.transform, "Профессионал");
-            UiFactory.Place(professional.GetComponent<RectTransform>(), 0.1f, 0.24f, 0.9f, 0.4f);
-            UiFactory.StyleAccent(professional);
-            professional.onClick.AddListener(() => StartBotMatch(AIDifficulty.Professional));
-
-            var back = UiFactory.CreateButton(card.transform, "Назад");
-            UiFactory.Place(back.GetComponent<RectTransform>(), 0.1f, 0.06f, 0.9f, 0.2f);
-            UiFactory.StyleGlass(back);
-            back.onClick.AddListener(LeaveBotChoice);
+            var modal = _difficultyRoot.GetComponent<BotDifficultyModal>()
+                        ?? _difficultyRoot.AddComponent<BotDifficultyModal>();
+            modal.ApplyFigmaChrome();
+            modal.Bind(
+                () => StartBotMatch(AIDifficulty.Beginner),
+                () => StartBotMatch(AIDifficulty.Professional),
+                LeaveBotChoice);
             _difficultyRoot.SetActive(false);
         }
 
@@ -2131,10 +3537,40 @@ namespace Yahtzee.UI
 
         private void EnsureSessionButtons()
         {
-            if (_closeToMenuButton == null)
+            if (_closeToMenuButton == null && _footerRect != null)
             {
-                _closeToMenuButton = UiFactory.CreateButton(transform, "В меню");
-                UiFactory.StyleGlass(_closeToMenuButton);
+                var home = _footerRect.Find("BtnHome");
+                if (home != null)
+                    _closeToMenuButton = home.GetComponent<Button>();
+            }
+
+            if (_closeToMenuButton != null)
+            {
+                StripLegacyUiText(_closeToMenuButton.transform);
+                if (_homeIcon == null)
+                {
+                    var existing = _closeToMenuButton.transform.Find("IconHome");
+                    _homeIcon = existing != null ? existing.GetComponent<Image>() : null;
+                }
+
+                if (_homeIcon == null)
+                {
+                    var iconGo = new GameObject("IconHome", typeof(RectTransform), typeof(Image));
+                    iconGo.layer = gameObject.layer;
+                    iconGo.transform.SetParent(_closeToMenuButton.transform, false);
+                    _homeIcon = iconGo.GetComponent<Image>();
+                }
+
+                _homeIcon.sprite = HomeIconSprite();
+                _homeIcon.preserveAspect = true;
+                _homeIcon.raycastTarget = false;
+                _homeIcon.color = UIThemeConfig.TextPrimary;
+                var iconRect = _homeIcon.rectTransform;
+                iconRect.anchorMin = new Vector2(0.5f, 0.5f);
+                iconRect.anchorMax = new Vector2(0.5f, 0.5f);
+                iconRect.pivot = new Vector2(0.5f, 0.5f);
+                iconRect.sizeDelta = new Vector2(UiFactory.PilotPx(28f), UiFactory.PilotPx(28f));
+                _closeToMenuButton.onClick.RemoveListener(OnCloseToMenuClicked);
                 _closeToMenuButton.onClick.AddListener(OnCloseToMenuClicked);
             }
 
@@ -2153,45 +3589,58 @@ namespace Yahtzee.UI
             root.offsetMin = Vector2.zero;
             root.offsetMax = Vector2.zero;
 
-            var card = new GameObject("Card", typeof(RectTransform), typeof(Image));
+            var card = UiFactory.CreateOverlayCard(_resignRoot.transform, "Card");
+            if (card == null)
+            {
+                card = new GameObject("Card", typeof(RectTransform), typeof(Image));
             card.layer = gameObject.layer;
             card.transform.SetParent(_resignRoot.transform, false);
             card.GetComponent<Image>().color = UIThemeConfig.PanelBgSolid;
             UiFactory.EnsureSoftShadow(card);
+            }
+
             UiFactory.Place(card.GetComponent<RectTransform>(), 0.12f, 0.28f, 0.88f, 0.74f);
 
-            var prompt = UiFactory.CreateLabel(
+            var prompt = UiFactory.CreateFigmaLabel(
                 card.transform,
                 "Prompt",
-                "Вы уверены, что хотите выйти? Вам будет засчитано поражение",
-                28,
-                TextAnchor.MiddleCenter);
-            prompt.horizontalOverflow = HorizontalWrapMode.Wrap;
-            prompt.verticalOverflow = VerticalWrapMode.Overflow;
+                GameText.Get("ui.gameplay.resign_confirm"),
+                15f,
+                FontWeight.Medium,
+                UIThemeConfig.TextPrimary,
+                TextAlignmentOptions.Center);
+            prompt.textWrappingMode = TextWrappingModes.Normal;
+            prompt.overflowMode = TextOverflowModes.Overflow;
+            prompt.fontSize = UiFactory.PilotPx(15f);
             UiFactory.Place(prompt.rectTransform, 0.08f, 0.42f, 0.92f, 0.9f);
 
-            var yes = UiFactory.CreateButton(card.transform, "Да");
+            var yes = UiFactory.CreateDestructiveButton(card.transform, GameText.Get("ui.common.yes"));
+            yes.gameObject.name = "BtnResignYes";
             UiFactory.Place(yes.GetComponent<RectTransform>(), 0.1f, 0.22f, 0.48f, 0.38f);
-            UiFactory.StyleDestructive(yes);
             yes.onClick.AddListener(ConfirmResign);
 
-            var no = UiFactory.CreateButton(card.transform, "Нет");
+            var no = UiFactory.CreateButton(card.transform, GameText.Get("ui.common.no"));
+            no.gameObject.name = "BtnResignNo";
             UiFactory.Place(no.GetComponent<RectTransform>(), 0.52f, 0.22f, 0.9f, 0.38f);
-            UiFactory.StyleGlass(no);
             no.onClick.AddListener(DismissResign);
             _resignRoot.SetActive(false);
         }
 
         private void PlaceSessionButtons()
         {
+            // Footer HorizontalLayoutGroup owns BtnHome / BtnRoll sizing when App tree is present.
+            if (_footerRect != null)
+                return;
+
             if (_closeToMenuButton == null)
                 return;
 
             var menu = _closeToMenuButton.GetComponent<RectTransform>();
             var bottomPad = SafeBottomNorm();
-            var rollBottom = (_layoutLandscape ? 0.018f : 0.014f) + bottomPad;
-            var rollTop = (_layoutLandscape ? 0.1f : 0.09f) + bottomPad;
-            var menuRight = Mathf.Min(_playLeft + (_layoutLandscape ? 0.17f : 0.21f), _playRight - 0.3f);
+            var rollBottom = (_layoutLandscape ? 0.018f : 0.012f) + bottomPad;
+            var rollTop = (_layoutLandscape ? 0.1f : 0.088f) + bottomPad;
+            var homeWidth = _layoutLandscape ? 0.09f : 0.14f;
+            var menuRight = Mathf.Min(_playLeft + homeWidth, _playRight - 0.35f);
             UiFactory.Place(menu, _playLeft, rollBottom, menuRight, rollTop);
         }
 
@@ -2215,6 +3664,27 @@ namespace Yahtzee.UI
             var root = canvas.transform as RectTransform;
             if (root == null)
                 return;
+
+            // Overlay canvases are sized by CanvasScaler (anchors 0,0 sizeDelta = design size).
+            // Forcing stretch anchors against a non-layout parent collapses rect to 0×0 and
+            // wipes App/Footer side gutters (Home/Roll look flush or clip).
+            if (canvas.renderMode == RenderMode.ScreenSpaceOverlay)
+            {
+                if (root.rect.width < 8f
+                    && canvas.scaleFactor > 0.01f
+                    && canvas.pixelRect.width > 8f)
+                {
+                    var w = canvas.pixelRect.width / canvas.scaleFactor;
+                    var h = canvas.pixelRect.height / canvas.scaleFactor;
+                    root.anchorMin = Vector2.zero;
+                    root.anchorMax = Vector2.zero;
+                    root.pivot = Vector2.zero;
+                    root.anchoredPosition = Vector2.zero;
+                    root.sizeDelta = new Vector2(w, h);
+                }
+
+                return;
+            }
 
             // Skip no-op writes — they still fire OnRectTransformDimensionsChange and recurse.
             var zero = Vector2.zero;
@@ -2326,10 +3796,19 @@ namespace Yahtzee.UI
 
         private async void OnRollClicked()
         {
+            EnsureDicePhysics();
+            if (dicePhysics == null)
+                return;
+
             if (_busy || !_ourTurn || _rollsLeft <= 0 || ActionsLocked)
                 return;
 
-            _hasSelection = false;
+            // Reroll abandons an unconfirmed category pick — hide «Записать» immediately.
+            if (_hasSelection)
+            {
+                _hasSelection = false;
+                UpdateUI(ShownSheet, _dice, _rollsLeft);
+            }
 
             if (_tableMode == TableMode.Bluetooth)
             {
@@ -2404,55 +3883,73 @@ namespace Yahtzee.UI
             if (row.rowBackground == null)
                 return;
 
-            var idle = row.stripe % 2 == 0 ? RowStripeA : RowStripeB;
+            // Figma Page 2 score cells:
+            // inactive Background #FBF9F7, written score_Background_writed #C9CCF6,
+            // active score_Background_active #FDEBD9 + 1px #F0A56A.
+            EnsureScoreCellChrome(row);
             var outline = row.rowButton != null ? row.rowButton.GetComponent<Outline>() : null;
+
+            // Category icons are authored in color — never multiply-tint them.
+            if (row.categoryIcon != null)
+                row.categoryIcon.color = Color.white;
+
+            if (row.nameLabel != null)
+            {
+                row.nameLabel.color = UIThemeConfig.TextMuted;
+                row.nameLabel.fontWeight = FontWeight.Medium;
+                row.nameLabel.fontStyle = FontStyles.Normal;
+            }
+
+            if (row.scoreValueText != null)
+                row.scoreValueText.fontStyle = FontStyles.Bold;
 
             if (committed)
             {
                 if (outline != null)
                     outline.enabled = false;
-                if (row.scoreValueText != null)
-                    row.scoreValueText.fontStyle = FontStyles.Bold;
                 if (!row.settledVisual)
                 {
                     row.settledVisual = true;
                     StartCoroutine(FadeRow(row.rowBackground, RowCommittedColor));
                 }
+                else
+                    row.rowBackground.color = RowCommittedColor;
 
                 return;
             }
 
             row.settledVisual = false;
-            var highlight = selected || tutorialTarget || valuableHint;
-            if (selected)
-                row.rowBackground.color = RowSelectedColor;
-            else if (tutorialTarget || valuableHint)
-                row.rowBackground.color = RowTutorialColor;
-            else
-                row.rowBackground.color = idle;
+            var active = selected || tutorialTarget || valuableHint;
+            row.rowBackground.color = active ? RowSelectedColor : RowStripeA;
 
-            if (highlight)
+            if (active)
             {
                 if (outline == null && row.rowButton != null)
                     outline = row.rowButton.gameObject.AddComponent<Outline>();
                 if (outline != null)
                 {
+                    // Approximate Figma INSIDE 1px stroke #F0A56A.
                     outline.effectColor = UIThemeConfig.RowHintBorder;
-                    outline.effectDistance = new Vector2(1.5f, -1.5f);
+                    outline.effectDistance = new Vector2(1f, -1f);
                     outline.useGraphicAlpha = true;
                     outline.enabled = true;
                 }
-
-                if (row.scoreValueText != null)
-                    row.scoreValueText.fontStyle = FontStyles.Bold;
             }
-            else
+            else if (outline != null)
             {
-                if (outline != null)
                     outline.enabled = false;
-                if (row.scoreValueText != null)
-                    row.scoreValueText.fontStyle = FontStyles.Normal;
             }
+        }
+
+        private static void EnsureScoreCellChrome(ScoreRowUI row)
+        {
+            if (row?.rowBackground == null)
+                return;
+
+            // Atlas 96×48 with radius 12 and 8× supersample → Figma rounded-[12px].
+            // Keep UiRoundedImage's pixelsPerUnitMultiplier (do not reset to 1).
+            var rounded = UiFactory.EnsureRoundedImage(row.rowBackground.gameObject);
+            rounded.Configure(12f, 96, 48, false);
         }
 
         private static IEnumerator FadeRow(Image image, Color target)
@@ -2485,7 +3982,7 @@ namespace Yahtzee.UI
             var lesson = CurrentTutorialStep();
             if (_tutorial && lesson != null && category != lesson.Category)
             {
-                RefreshTutorialHint("Сейчас учим «" + TutorialCampaign.CategoryTitle(lesson.Category) + "». Выберите подсвеченную строку.");
+                RefreshTutorialHint(GameText.Format("ui.tutorial.pick_row", TutorialCampaign.CategoryTitle(lesson.Category)));
                 return;
             }
 
@@ -2711,7 +4208,7 @@ namespace Yahtzee.UI
 
             if (category != step.Category)
             {
-                RefreshTutorialHint("Сейчас учим «" + TutorialCampaign.CategoryTitle(step.Category) + "». Выберите подсвеченную строку.");
+                RefreshTutorialHint(GameText.Format("ui.tutorial.pick_row", TutorialCampaign.CategoryTitle(step.Category)));
                 return;
             }
 
@@ -2747,23 +4244,23 @@ namespace Yahtzee.UI
             {
                 new MatchResultRow
                 {
-                    Nickname = "Вы",
+                    Nickname = GameText.Get("ui.common.you"),
                     Score = _scorecard.GetTotalScore(),
                     IsLocal = true
                 },
                 new MatchResultRow
                 {
-                    Nickname = "Тренер",
+                    Nickname = GameText.Get("ui.gameplay.coach"),
                     Score = 0,
                     IsBot = true
                 }
             };
-            MatchResultsBridge.Present(rows, "Обучение пройдено!", true, () =>
+            MatchResultsBridge.Present(rows, GameText.Get("ui.tutorial.completed"), true, () =>
             {
                 PrepareBotChoice();
                 if (UIManager.Instance != null)
                     UIManager.Instance.SwitchToScreen(ScreenType.Gameplay);
-            }, "С ботом");
+            }, GameText.Get("ui.tutorial.play_bot"));
         }
 
         private void EnsureTutorialBanner()
@@ -2829,15 +4326,16 @@ namespace Yahtzee.UI
             headerElement.preferredHeight = 48f;
             headerElement.flexibleWidth = 1f;
 
-            _tutorialTitle = UiFactory.CreateLabel(header.transform, "Title", "Обучение", 26, TextAnchor.MiddleLeft);
-            _tutorialTitle.fontStyle = FontStyle.Bold;
-            _tutorialTitle.color = UIThemeConfig.TextAccent;
-            _tutorialTitle.raycastTarget = false;
+            _tutorialTitle = UiFactory.CreateFigmaLabel(
+                header.transform, "Title", GameText.Get("ui.mode_hub.tutorial"), 15f, FontWeight.Bold,
+                UIThemeConfig.TextAccent, TextAlignmentOptions.MidlineLeft);
+            _tutorialTitle.fontSize = UiFactory.PilotPx(15f);
             var titleElement = _tutorialTitle.gameObject.AddComponent<LayoutElement>();
             titleElement.flexibleWidth = 1f;
             titleElement.minWidth = 80f;
 
-            var skip = UiFactory.CreateButton(header.transform, "Закончить");
+            var skip = UiFactory.CreateButton(header.transform, GameText.Get("ui.tutorial.finish"));
+            skip.gameObject.name = "BtnTutorialSkip";
             UiFactory.StyleGlass(skip);
             var skipElement = skip.gameObject.AddComponent<LayoutElement>();
             skipElement.preferredWidth = 168f;
@@ -2848,11 +4346,12 @@ namespace Yahtzee.UI
             skip.onClick.AddListener(GameAudio.PlayUiClick);
             skip.onClick.AddListener(SkipTutorial);
 
-            _tutorialBody = UiFactory.CreateLabel(_tutorialBanner.transform, "Body", string.Empty, 24, TextAnchor.UpperLeft);
-            _tutorialBody.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _tutorialBody.verticalOverflow = VerticalWrapMode.Overflow;
-            _tutorialBody.color = UIThemeConfig.TextPrimary;
-            _tutorialBody.raycastTarget = false;
+            _tutorialBody = UiFactory.CreateFigmaLabel(
+                _tutorialBanner.transform, "Body", string.Empty, 13f, FontWeight.Medium,
+                UIThemeConfig.TextPrimary, TextAlignmentOptions.TopLeft);
+            _tutorialBody.textWrappingMode = TextWrappingModes.Normal;
+            _tutorialBody.overflowMode = TextOverflowModes.Overflow;
+            _tutorialBody.fontSize = UiFactory.PilotPx(13f);
             var bodyElement = _tutorialBody.gameObject.AddComponent<LayoutElement>();
             bodyElement.minHeight = 56f;
             bodyElement.flexibleHeight = 1f;
@@ -2937,11 +4436,16 @@ namespace Yahtzee.UI
             if (_layoutLandscape)
                 UiFactory.Place(_commitRect, 0.66f, 0.02f, 0.98f, 0.13f);
             else
-                UiFactory.Place(_commitRect, 0.08f, 0.40f, 0.92f, 0.50f);
+            {
+                // Nearly full screen width; keep ~half SoftGlowPad as side gutters for bloom.
+                var side = Mathf.Clamp01(CommitButtonChrome.SideInsetForGlow / 375f);
+                UiFactory.Place(_commitRect, side, 0.40f, 1f - side, 0.50f);
+            }
 
             _commitRect.offsetMin = Vector2.zero;
             _commitRect.offsetMax = Vector2.zero;
             _commitRect.SetAsLastSibling();
+            SyncCommitSoftGlow(true);
         }
 
         private void SkipTutorial()
@@ -2973,14 +4477,14 @@ namespace Yahtzee.UI
             var lesson = (_tutorialStep + 1).ToString(CultureInfo.InvariantCulture)
                 + "/" + TutorialCampaign.Steps.Length.ToString(CultureInfo.InvariantCulture);
             if (_tutorialTitle != null)
-                _tutorialTitle.text = "Обучение · " + lesson + " · " + step.Title;
+                _tutorialTitle.text = GameText.Format("ui.tutorial.title_step", lesson, step.Title);
 
             if (_tutorialBody != null)
             {
                 if (!string.IsNullOrEmpty(overrideBody))
                     _tutorialBody.text = overrideBody;
                 else if (_tutorialRollIndex == 0)
-                    _tutorialBody.text = step.Hint + " Нажмите «Бросок».";
+                    _tutorialBody.text = step.Hint + " " + GameText.Get("ui.tutorial.press_roll");
                 else if (_tutorialRollIndex < step.Rolls.Length)
                     _tutorialBody.text = step.HoldHint;
                 else
@@ -3048,10 +4552,18 @@ namespace Yahtzee.UI
         private void OnDieSelectionChanged()
         {
             if (!_applyingRemoteHold && rollsLeftText != null && !OpponentIsPlaying())
-                rollsLeftText.text = RollCaption(_rollsLeft, AnyDieKept());
+                RefreshRollChrome(_rollsLeft, AnyDieKept(), false);
 
             if (_applyingRemoteHold || _busy || !_ourTurn || _botTurn || ActionsLocked)
                 return;
+
+            // Selecting/keeping dice abandons an unconfirmed score pick — hide «Записать»
+            // until the player taps a category again.
+            if (_hasSelection)
+            {
+                _hasSelection = false;
+                UpdateUI(ShownSheet, _dice, _rollsLeft);
+            }
 
             if (_tableMode != TableMode.LocalNetwork && _tableMode != TableMode.Bluetooth && !_online)
                 return;
@@ -3669,44 +5181,41 @@ namespace Yahtzee.UI
 
         private void FitRollButtonFont()
         {
-            if (rollsLeftText == null || _rollRect == null)
-                return;
-
-            var width = _rollRect.rect.width - 28f;
-            var height = _rollRect.rect.height - 10f;
-            if (width < 40f || height < 16f)
-                return;
-
-            const string sample = "Перебросить оставшиеся (3/3)";
-            var best = 16;
-            var low = 16;
-            var high = Mathf.Clamp(Mathf.FloorToInt(height), 16, 34);
-            for (var step = 0; step < 8; step++)
+            var canvas = GetComponentInParent<Canvas>();
+            // Caption + badge + dice scale together via UiRollButtonFit (fits any button width).
+            if (rollDiceButton != null)
             {
-                var mid = (low + high) / 2;
-                if (mid <= low)
-                    break;
-
-                if (PreferredTextWidth(rollsLeftText, sample, mid) <= width && mid <= height)
-                {
-                    best = mid;
-                    low = mid;
-                }
-                else
-                {
-                    high = mid;
-                }
+                var fit = rollDiceButton.GetComponent<UiRollButtonFit>();
+                if (fit != null)
+                    fit.Fit(true);
             }
 
-            rollsLeftText.resizeTextForBestFit = false;
-            rollsLeftText.fontSize = best;
             if (_opponentTurnLabel != null)
             {
-                _opponentTurnLabel.resizeTextForBestFit = false;
-                _opponentTurnLabel.fontSize = best;
+                _opponentTurnLabel.enableAutoSizing = false;
+                _opponentTurnLabel.fontSize = UiFactory.CaptionSizeForCanvas(canvas, 15f);
+            }
+
+            if (_commitLabel != null)
+            {
+                _commitLabel.enableAutoSizing = false;
+                _commitLabel.fontWeight = FontWeight.Bold;
+                _commitLabel.fontStyle = FontStyles.Normal;
+                _commitLabel.fontSize = UiFactory.CaptionSizeForCanvas(canvas, CommitButtonChrome.LabelSizePx);
+                _commitLabel.alignment = TextAlignmentOptions.Center;
             }
 
             MatchCommitToRollButton();
+        }
+
+
+        private void SyncCommitSoftGlow(bool visible)
+        {
+            if (_commitButton == null || _commitButton.transform.parent == null)
+                return;
+            var glow = _commitButton.transform.parent.Find("BtnCommitSoftGlow");
+            if (glow != null && glow.gameObject.activeSelf != visible)
+                glow.gameObject.SetActive(visible);
         }
 
         private void MatchCommitToRollButton()
@@ -3717,160 +5226,78 @@ namespace Yahtzee.UI
             if (_tutorial && _commitButton != null && _commitButton.gameObject.activeSelf)
             {
                 RaiseCommitOverTutorialHint();
-                if (_commitLabel != null)
-                {
-                    _commitLabel.resizeTextForBestFit = false;
-                    _commitLabel.fontSize = rollsLeftText != null ? rollsLeftText.fontSize : 26;
-                    _commitLabel.alignment = TextAnchor.MiddleCenter;
-                }
-
                 return;
             }
-
-            if (!_layoutLandscape)
-            {
-                if (_commitRect.parent != transform)
-                    _commitRect.SetParent(transform, false);
-
-                UiFactory.Place(_commitRect, 0.08f, 0.4f, 0.92f, 0.488f);
-                if (_commitLabel != null)
-                {
-                    _commitLabel.resizeTextForBestFit = false;
-                    _commitLabel.fontSize = rollsLeftText != null ? rollsLeftText.fontSize : 26;
-                    _commitLabel.alignment = TextAnchor.MiddleCenter;
-                }
-
-                return;
-            }
-
-            if (_rollRect == null)
-                return;
 
             if (_sheetRect != null && _commitRect.parent != _sheetRect)
                 _commitRect.SetParent(_sheetRect, false);
 
-            var rollHeight = _rollRect.rect.height;
-            var rollWidth = _rollRect.rect.width;
-            if (rollHeight < 8f || rollWidth < 8f)
-                return;
-
-            var width = rollWidth;
-            if (_sheetRect != null)
-                width = Mathf.Min(width, Mathf.Max(8f, _sheetRect.rect.width - 20f));
-
-            _commitRect.anchorMin = new Vector2(0.5f, 0f);
-            _commitRect.anchorMax = new Vector2(0.5f, 0f);
-            _commitRect.pivot = new Vector2(0.5f, 0f);
-            _commitRect.sizeDelta = new Vector2(width, rollHeight);
-            _commitRect.anchoredPosition = new Vector2(0f, 8f);
-
-            if (_commitLabel == null || rollsLeftText == null)
-                return;
-
-            _commitLabel.resizeTextForBestFit = false;
-            _commitLabel.fontSize = rollsLeftText.fontSize;
-            _commitLabel.alignment = TextAnchor.MiddleCenter;
+            CommitButtonChrome.ApplySheetWidthLayout(_commitRect);
+            SyncCommitSoftGlow(_commitButton != null && _commitButton.gameObject.activeSelf);
+            UiFollowSoftGlow follow = null;
+            if (_commitButton != null && _commitButton.transform.parent != null)
+            {
+                var glow = _commitButton.transform.parent.Find("BtnCommitSoftGlow");
+                if (glow != null)
+                    follow = glow.GetComponent<UiFollowSoftGlow>();
+            }
+            if (follow == null && _commitButton != null)
+                follow = _commitButton.GetComponentInChildren<UiFollowSoftGlow>(true);
+            if (follow != null)
+                follow.Sync();
         }
 
-        private static float PreferredTextWidth(Text label, string value, int size)
-        {
-            var settings = label.GetGenerationSettings(Vector2.zero);
-            settings.fontSize = size;
-            settings.resizeTextForBestFit = false;
-            settings.horizontalOverflow = HorizontalWrapMode.Overflow;
-            settings.verticalOverflow = VerticalWrapMode.Overflow;
-            settings.scaleFactor = 1f;
-            return label.cachedTextGeneratorForLayout.GetPreferredWidth(value, settings) / label.pixelsPerUnit;
-        }
-
-        private const float CategoryFontMin = 16f;
-        private const float CategoryFontMax = 48f;
-        private const string WidestCategoryLabel = "Большой стрит";
-        private const string WidestScoreLabel = "50";
-        private float _categoryFontSize = 28f;
+        private float _categoryFontSize = 17f;
 
         private void FitCategoryFonts()
         {
-            if (scoreRows == null || scoreRows.Count == 0 || scoreRows[0].rowButton == null)
+            if (scoreRows == null || scoreRows.Count == 0)
                 return;
 
-            var rowRect = scoreRows[0].rowButton.GetComponent<RectTransform>();
-            var rowLayout = scoreRows[0].rowButton.GetComponent<HorizontalLayoutGroup>();
-            var probe = scoreRows[0].rowButton.transform.Find("Name").GetComponent<TextMeshProUGUI>();
-            if (rowRect == null || rowLayout == null || probe == null)
-                return;
-
-            var innerWidth = rowRect.rect.width - rowLayout.padding.left - rowLayout.padding.right - rowLayout.spacing;
-            var innerHeight = rowRect.rect.height - rowLayout.padding.top - rowLayout.padding.bottom;
-            if (innerWidth < 48f || innerHeight < CategoryFontMin)
-                return;
-
-            var best = CategoryFontMin;
-            var low = CategoryFontMin;
-            var high = Mathf.Min(CategoryFontMax, innerHeight);
-            for (var step = 0; step < 10; step++)
-            {
-                var mid = (low + high) * 0.5f;
-                var measured = Measure(probe, WidestCategoryLabel, mid);
-                var score = Measure(probe, WidestScoreLabel, mid);
-                if (measured.x + score.x <= innerWidth - 4f && measured.y <= innerHeight)
-                {
-                    best = mid;
-                    low = mid;
-                }
-                else
-                {
-                    high = mid;
-                }
-            }
-
-            _categoryFontSize = best;
-            var scoreWidth = Measure(probe, WidestScoreLabel, best).x;
+            // Fixed Pilot sizes — binary-search autosize fought the dense 7-row sheet.
+            _categoryFontSize = 17f;
             for (var index = 0; index < scoreRows.Count; index++)
             {
                 var row = scoreRows[index];
                 if (row == null || row.rowButton == null)
                     continue;
 
-                var nameTransform = row.rowButton.transform.Find("Name");
-                if (nameTransform == null)
-                    continue;
-
-                var name = nameTransform.GetComponent<TextMeshProUGUI>();
+                var name = row.nameLabel;
                 if (name == null)
-                    continue;
-
-                LockCategoryFont(name);
-                LockCategoryFont(row.scoreValueText);
-                var nameElement = name.GetComponent<LayoutElement>();
-                if (nameElement != null)
                 {
-                    var nameWidth = Measure(name, name.text, best).x;
-                    nameElement.minWidth = nameWidth;
-                    nameElement.preferredWidth = nameWidth;
-                    nameElement.flexibleWidth = 0f;
+                    var nameTransform = row.rowButton.transform.Find("Meta/Name")
+                                       ?? row.rowButton.transform.Find("Name");
+                    if (nameTransform != null)
+                        name = nameTransform.GetComponent<TextMeshProUGUI>();
                 }
 
-                var valueElement = row.scoreValueText.GetComponent<LayoutElement>();
+                if (name != null)
+                {
+                    name.enableAutoSizing = false;
+                    name.fontSize = UiFactory.PilotPx(10.5f);
+                    name.fontStyle = FontStyles.Normal;
+                    name.color = UIThemeConfig.TextMuted;
+                    name.overflowMode = TextOverflowModes.Truncate;
+                    name.textWrappingMode = TextWrappingModes.NoWrap;
+                }
+
+                if (row.scoreValueText != null)
+                {
+                    row.scoreValueText.enableAutoSizing = false;
+                    row.scoreValueText.fontSize = UiFactory.PilotPx(17f);
+                    row.scoreValueText.fontStyle = FontStyles.Bold;
+                }
+
+                var valueElement = row.scoreValueText != null
+                    ? row.scoreValueText.GetComponent<LayoutElement>()
+                    : null;
                 if (valueElement != null)
                 {
-                    valueElement.minWidth = scoreWidth;
-                    valueElement.preferredWidth = scoreWidth;
+                    valueElement.minWidth = 40f;
+                    valueElement.preferredWidth = 48f;
                     valueElement.flexibleWidth = 0f;
                 }
             }
-        }
-
-        private static Vector2 Measure(TextMeshProUGUI label, string text, float size)
-        {
-            var sizeBefore = label.fontSize;
-            var autoBefore = label.enableAutoSizing;
-            label.enableAutoSizing = false;
-            label.fontSize = size;
-            var values = label.GetPreferredValues(text);
-            label.fontSize = sizeBefore;
-            label.enableAutoSizing = autoBefore;
-            return values;
         }
 
         private void LockCategoryFont(TextMeshProUGUI label)
@@ -3880,34 +5307,25 @@ namespace Yahtzee.UI
 
             UIThemeConfig.ApplyFont(label);
             label.enableAutoSizing = false;
-            label.fontSize = _categoryFontSize;
+            label.fontSize = UiFactory.PilotPx(10.5f);
             label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.overflowMode = TextOverflowModes.Ellipsis;
-            var fallback = label.GetComponentInChildren<Text>(true);
-            if (fallback == null)
-                return;
-
-            fallback.resizeTextForBestFit = false;
-            fallback.fontSize = Mathf.RoundToInt(_categoryFontSize);
+            label.overflowMode = TextOverflowModes.Truncate;
         }
 
-        private void WriteScore(TextMeshProUGUI label, int score, Color color, bool committed)
+        private void WriteScore(TextMeshProUGUI label, int score, Color color, bool committed, bool valuableHint = false)
         {
-            UiFactory.ApplyAutoText(label, score.ToString(), color);
+            var text = valuableHint && !committed
+                ? "+" + score.ToString(CultureInfo.InvariantCulture)
+                : score.ToString(CultureInfo.InvariantCulture);
+            UiFactory.ApplyAutoText(label, text, color);
             if (label == null)
                 return;
 
-            LockCategoryFont(label);
-            var size = committed ? _categoryFontSize : _categoryFontSize * 0.78f;
-            label.fontSize = size;
-            label.fontStyle = committed ? FontStyles.Bold : FontStyles.Normal;
+            label.enableAutoSizing = false;
+            label.fontSize = UiFactory.PilotPx(18f);
+            label.fontStyle = FontStyles.Bold;
+            label.alignment = TextAlignmentOptions.MidlineRight;
             KeepScoreAlignment(label);
-            var fallback = label.GetComponentInChildren<Text>(true);
-            if (fallback == null)
-                return;
-
-            fallback.fontStyle = committed ? FontStyle.Bold : FontStyle.Normal;
-            fallback.fontSize = Mathf.Max(12, Mathf.RoundToInt(size));
         }
 
         private void WriteHint(TextMeshProUGUI label, string value)
@@ -3916,16 +5334,10 @@ namespace Yahtzee.UI
             if (label == null)
                 return;
 
-            LockCategoryFont(label);
-            label.fontSize = _categoryFontSize * 0.78f;
+            label.enableAutoSizing = false;
+            label.fontSize = UiFactory.PilotPx(13f);
             label.fontStyle = FontStyles.Normal;
             KeepScoreAlignment(label);
-            var fallback = label.GetComponentInChildren<Text>(true);
-            if (fallback == null)
-                return;
-
-            fallback.fontStyle = FontStyle.Normal;
-            fallback.fontSize = Mathf.Max(12, Mathf.RoundToInt(_categoryFontSize * 0.78f));
         }
 
         private void KeepScoreAlignment(TextMeshProUGUI label)
@@ -3946,9 +5358,6 @@ namespace Yahtzee.UI
 
             label.alignment = rightAligned ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
             label.enableAutoSizing = false;
-            var fallback = label.GetComponentInChildren<Text>(true);
-            if (fallback != null)
-                fallback.alignment = rightAligned ? TextAnchor.MiddleRight : TextAnchor.MiddleCenter;
         }
 
         private bool OpponentIsPlaying()
@@ -3979,18 +5388,733 @@ namespace Yahtzee.UI
 
         private static string RollCaption(int rollsLeft, bool anyKept)
         {
+            _ = anyKept;
+            if (rollsLeft <= 0)
+                return GameText.Get("ui.gameplay.no_rolls_left");
+
+            // First action of the turn is a throw; later actions are rerolls.
+            if (rollsLeft >= RollsPerTurn)
+                return GameText.Get("ui.gameplay.roll_dice");
+
+            return GameText.Get("ui.gameplay.reroll");
+        }
+
+        private void StyleRollButtonChrome()
+        {
+            if (rollDiceButton == null)
+                return;
+
+            SoftenFooterButtonDepth(rollDiceButton);
+            _rollsBadgeTmp = UiFactory.LayoutRollButton(
+                rollDiceButton,
+                GameText.Get("ui.gameplay.roll_dice"),
+                "2/2");
+            _rollCaptionTmp = UiFactory.GetButtonCaptionTmp(rollDiceButton);
+            if (_rollsBadgeTmp != null && _rollsBadgeTmp.transform.parent != null)
+                _rollsBadgeTmp.transform.parent.gameObject.SetActive(false);
+
+            var diceIcon = rollDiceButton.transform.Find("Content/DiceIcon")?.GetComponent<Image>()
+                           ?? rollDiceButton.transform.Find("DiceIcon")?.GetComponent<Image>();
+            if (diceIcon != null)
+                diceIcon.sprite = RollDiceIconSprite();
+        }
+
+        private void EnsurePilotScoreRows()
+        {
+            if (scoreRows == null)
+                return;
+
+            // Always refresh procedural Pilot glyphs after design iterations.
+            CategoryIcons.Clear();
+            _rollDiceSprite = null;
+            _homeSprite = null;
+            UiFactory.InvalidatePilotSprites();
+            _categoryIconsWarmed = true;
+
+            for (var index = 0; index < scoreRows.Count; index++)
+            {
+                var row = scoreRows[index];
+                if (row?.rowButton == null)
+                    continue;
+
+                var rowLayout = row.rowButton.GetComponent<HorizontalLayoutGroup>();
+                if (rowLayout != null)
+                {
+                    rowLayout.padding = new RectOffset(12, 12, 0, 0);
+                    rowLayout.spacing = 6f;
+                    rowLayout.childAlignment = TextAnchor.MiddleLeft;
+                    rowLayout.childControlWidth = true;
+                    rowLayout.childControlHeight = true;
+                    rowLayout.childForceExpandWidth = false;
+                    rowLayout.childForceExpandHeight = false;
+                }
+
+                var rowElement = row.rowButton.GetComponent<LayoutElement>();
+                if (rowElement != null)
+                {
+                    // Figma ~48.5 preferred (active 50.5 with border); allow shrink on short phones.
+                    var isYadzy = row.category == YahtzeeCategory.Yahtzee;
+                    rowElement.minWidth = 0f;
+                    rowElement.preferredWidth = -1f;
+                    rowElement.flexibleWidth = 1f;
+                    rowElement.minHeight = isYadzy ? 40f : 36f;
+                    rowElement.preferredHeight = isYadzy ? 49f : 48.5f;
+                    rowElement.flexibleHeight = 1f;
+                }
+
+                EnsureScoreCellChrome(row);
+
+                // Ensure Meta / Icon / Name hierarchy matches Pilot cell.
+                var meta = row.rowButton.transform.Find("Meta");
+                if (meta == null)
+                {
+                    // Legacy flat Name — wrap into Meta stack when possible.
+                    var legacyName = row.rowButton.transform.Find("Name");
+                    meta = new GameObject("Meta", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement)).transform;
+                    meta.gameObject.layer = gameObject.layer;
+                    meta.SetParent(row.rowButton.transform, false);
+                    meta.SetAsFirstSibling();
+                    if (legacyName != null)
+                        legacyName.SetParent(meta, false);
+                }
+
+                var metaLayout = meta.GetComponent<VerticalLayoutGroup>();
+                if (metaLayout == null)
+                    metaLayout = meta.gameObject.AddComponent<VerticalLayoutGroup>();
+                metaLayout.spacing = 2f;
+                metaLayout.padding = new RectOffset(0, 0, 0, 0);
+                metaLayout.childAlignment = TextAnchor.UpperLeft;
+                metaLayout.childControlWidth = true;
+                metaLayout.childControlHeight = true;
+                metaLayout.childForceExpandWidth = false;
+                metaLayout.childForceExpandHeight = false;
+
+                var metaElement = meta.GetComponent<LayoutElement>();
+                if (metaElement == null)
+                    metaElement = meta.gameObject.AddComponent<LayoutElement>();
+                metaElement.flexibleWidth = 1f;
+                metaElement.minWidth = 0f;
+                metaElement.preferredWidth = -1f;
+                // Icon 20 + gap 2 + caption 15 (Figma).
+                metaElement.preferredHeight = 37f;
+                metaElement.minHeight = 37f;
+                metaElement.flexibleHeight = 0f;
+
+                var iconTf = meta.Find("Icon");
+                if (iconTf == null && row.categoryIcon != null)
+                    iconTf = row.categoryIcon.transform;
+                if (iconTf == null)
+                {
+                    var iconGo = new GameObject("Icon", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+                    iconGo.layer = gameObject.layer;
+                    iconGo.transform.SetParent(meta, false);
+                    iconGo.transform.SetAsFirstSibling();
+                    iconTf = iconGo.transform;
+                    row.categoryIcon = iconGo.GetComponent<Image>();
+                }
+                else if (iconTf.parent != meta)
+                {
+                    iconTf.SetParent(meta, false);
+                    iconTf.SetAsFirstSibling();
+                }
+
+                if (row.categoryIcon == null)
+                    row.categoryIcon = iconTf.GetComponent<Image>();
+
+                row.categoryIcon.sprite = CategoryIconSprite(row.category);
+                row.categoryIcon.preserveAspect = true;
+                row.categoryIcon.raycastTarget = false;
+                row.categoryIcon.color = Color.white;
+                ApplyCategoryIconSize(row.categoryIcon, row.category);
+
+                var nameTf = meta.Find("Name");
+                if (nameTf == null)
+                    nameTf = row.rowButton.transform.Find("Name");
+                if (nameTf != null && nameTf.parent != meta)
+                {
+                    nameTf.SetParent(meta, false);
+                    nameTf.SetAsLastSibling();
+                }
+
+                if (row.nameLabel == null && nameTf != null)
+                    row.nameLabel = nameTf.GetComponent<TextMeshProUGUI>();
+                if (row.nameLabel != null)
+                {
+                    // Figma caption text-[10px] under the icon.
+                    row.nameLabel.enableAutoSizing = false;
+                    row.nameLabel.fontSize = UiFactory.PilotPx(10f);
+                    row.nameLabel.fontWeight = FontWeight.Medium;
+                    row.nameLabel.color = UIThemeConfig.TextMuted;
+                    row.nameLabel.alignment = TextAlignmentOptions.MidlineLeft;
+                    row.nameLabel.fontStyle = FontStyles.Normal;
+                    row.nameLabel.overflowMode = TextOverflowModes.Truncate;
+                    row.nameLabel.textWrappingMode = TextWrappingModes.NoWrap;
+                    row.nameLabel.text = CategoryLabel(row.category);
+                    row.nameLabel.gameObject.SetActive(true);
+                    var nameLe = row.nameLabel.GetComponent<LayoutElement>();
+                    if (nameLe == null)
+                        nameLe = row.nameLabel.gameObject.AddComponent<LayoutElement>();
+                    nameLe.minHeight = 15f;
+                    nameLe.preferredHeight = 15f;
+                    nameLe.flexibleWidth = 1f;
+                    nameLe.minWidth = 0f;
+                    nameLe.preferredWidth = -1f;
+                    nameLe.ignoreLayout = false;
+                }
+
+                LayoutRebuilder.ForceRebuildLayoutImmediate(row.rowButton.transform as RectTransform);
+
+                if (row.scoreValueText != null)
+                {
+                    row.scoreValueText.transform.SetAsLastSibling();
+                    row.scoreValueText.fontSize = UiFactory.PilotPx(18f);
+                    row.scoreValueText.enableAutoSizing = false;
+                    row.scoreValueText.alignment = TextAlignmentOptions.MidlineRight;
+                    var valueElement = row.scoreValueText.GetComponent<LayoutElement>();
+                    if (valueElement == null)
+                        valueElement = row.scoreValueText.gameObject.AddComponent<LayoutElement>();
+                    valueElement.minWidth = 36f;
+                    valueElement.preferredWidth = 40f;
+                    valueElement.flexibleWidth = 0f;
+                }
+            }
+
+            if (_sheetRect != null)
+            {
+                var sheetLayout = _sheetRect.GetComponent<VerticalLayoutGroup>();
+                if (sheetLayout != null)
+                {
+                    sheetLayout.padding = new RectOffset(8, 8, 8, 8);
+                    sheetLayout.spacing = 6f;
+                }
+
+                if (_sheetImage != null)
+                {
+                    _sheetImage.sprite = UiFactory.PilotPanelSprite;
+                    _sheetImage.type = Image.Type.Sliced;
+                    _sheetImage.color = SheetBodyColor;
+                }
+
+                var columns = _sheetRect.Find("ScoreGrid") ?? _sheetRect.Find("Columns");
+                if (columns != null)
+                {
+                    var columnsLayout = columns.GetComponent<HorizontalLayoutGroup>();
+                    if (columnsLayout != null)
+                        columnsLayout.spacing = 6f;
+                    for (var c = 0; c < columns.childCount; c++)
+                    {
+                        var colLayout = columns.GetChild(c).GetComponent<VerticalLayoutGroup>();
+                        if (colLayout != null)
+                            colLayout.spacing = 6f;
+                    }
+                }
+            }
+        }
+
+        private static void ApplyCategoryIconSize(Image icon, YahtzeeCategory category)
+        {
+            if (icon == null)
+                return;
+
+            var le = icon.GetComponent<LayoutElement>();
+            if (le == null)
+                le = icon.gameObject.AddComponent<LayoutElement>();
+
+            // Figma: shared icon height 20 (Chance 22). Width follows sprite aspect so the
+            // left edge of the art lines up with the category caption (no extra left pad).
+            var heightDesign = category == YahtzeeCategory.Chance ? 22f : 20f;
+            var height = UiFactory.PilotPx(heightDesign);
+            var width = height;
+            var sprite = icon.sprite;
+            if (sprite != null && sprite.rect.height > 0.01f)
+                width = height * (sprite.rect.width / sprite.rect.height);
+
+            le.minWidth = width;
+            le.preferredWidth = width;
+            le.minHeight = height;
+            le.preferredHeight = height;
+            le.flexibleWidth = 0f;
+            le.flexibleHeight = 0f;
+            icon.preserveAspect = true;
+            icon.type = Image.Type.Simple;
+        }
+
+        private void RefreshRollChrome(int rollsLeft, bool anyKept, bool opponentTurn)
+        {
+            if (opponentTurn)
+                return;
+
             var total = Mathf.Max(1, RollsPerTurn);
             var left = Mathf.Clamp(rollsLeft, 0, total);
-            var count = " ("
-                + left.ToString(CultureInfo.InvariantCulture)
-                + "/"
-                + total.ToString(CultureInfo.InvariantCulture)
-                + ")";
+            var firstThrow = left >= total;
+            var exhausted = left <= 0;
+            // Badge counts remaining rerolls only (first throw is separate).
+            var rerollMax = Mathf.Max(1, total - 1);
 
-            if (rollsLeft >= total)
-                return "Бросок" + count;
+            if (_rollCaptionTmp != null)
+            {
+                _rollCaptionTmp.text = RollCaption(rollsLeft, anyKept);
+                _rollCaptionTmp.fontWeight = FontWeight.Bold;
+            }
 
-            return (anyKept ? "Перебросить оставшиеся" : "Перебросить все") + count;
+            if (_rollsBadgeTmp != null)
+            {
+                var badgeRoot = _rollsBadgeTmp.transform.parent != null
+                    ? _rollsBadgeTmp.transform.parent.gameObject
+                    : _rollsBadgeTmp.gameObject;
+                // Hide before the first throw and after all rerolls are spent.
+                var showBadge = !firstThrow && !exhausted;
+                badgeRoot.SetActive(showBadge);
+
+                if (showBadge)
+                {
+                    var remainingRerolls = Mathf.Clamp(left, 0, rerollMax);
+                    _rollsBadgeTmp.text = remainingRerolls.ToString(CultureInfo.InvariantCulture) + "/" +
+                                          rerollMax.ToString(CultureInfo.InvariantCulture);
+                    _rollsBadgeTmp.fontWeight = FontWeight.Bold;
+                }
+            }
+            else if (rollsLeftText != null && rollsLeftText.gameObject.activeSelf)
+            {
+                rollsLeftText.text = firstThrow
+                    ? RollCaption(rollsLeft, anyKept)
+                    : Mathf.Clamp(left, 0, rerollMax).ToString(CultureInfo.InvariantCulture) + "/" +
+                      rerollMax.ToString(CultureInfo.InvariantCulture);
+            }
+
+            ApplyRollButtonEnabledVisual(!exhausted);
+            FitRollButtonFont();
+        }
+
+        private void ApplyRollButtonEnabledVisual(bool enabled)
+        {
+            if (rollDiceButton == null)
+                return;
+
+            // Keep Button + feedback in sync so a spent roll cannot animate/press.
+            rollDiceButton.interactable = enabled
+                && !_busy
+                && !OpponentIsPlaying()
+                && !ActionsLocked;
+
+            var faceColor = enabled ? UIThemeConfig.ButtonAccent : RollDisabledFace;
+            var depthColor = enabled ? UIThemeConfig.ButtonAccentDepth : RollDisabledDepth;
+            var labelColor = enabled ? UIThemeConfig.TextOnAccent : RollDisabledLabel;
+            var iconColor = enabled ? Color.white : RollDisabledIcon;
+
+            var face = rollDiceButton.transform.Find("Face")?.GetComponent<Image>();
+            if (face != null)
+                face.color = faceColor;
+
+            var depth = rollDiceButton.transform.Find("DepthLedge")?.GetComponent<Image>();
+            if (depth != null)
+                depth.color = depthColor;
+
+            var feedback = rollDiceButton.GetComponent<UiButtonPressMotion>();
+            if (feedback != null)
+                feedback.BindRestFace(faceColor, UiFactory.PilotPx(3f), enabled ? 1.06f : 1f, enabled ? 1.02f : 1f);
+
+            if (_rollCaptionTmp != null)
+                _rollCaptionTmp.color = labelColor;
+
+            if (_rollsBadgeTmp != null)
+            {
+                _rollsBadgeTmp.color = labelColor;
+                var badgeImage = _rollsBadgeTmp.transform.parent != null
+                    ? _rollsBadgeTmp.transform.parent.GetComponent<Image>()
+                    : null;
+                if (badgeImage != null)
+                    badgeImage.color = enabled ? new Color(1f, 1f, 1f, 0.12f) : new Color(0f, 0f, 0f, 0.14f);
+            }
+
+            var diceIcon = rollDiceButton.transform.Find("Content/DiceIcon")?.GetComponent<Image>()
+                           ?? rollDiceButton.transform.Find("DiceIcon")?.GetComponent<Image>();
+            if (diceIcon != null)
+                diceIcon.color = iconColor;
+        }
+
+        private static Sprite HomeIconSprite()
+        {
+            if (_homeSprite != null)
+                return _homeSprite;
+
+            var figma = UiFactory.FigmaMenuIcon("game_home");
+            if (figma != null)
+            {
+                _homeSprite = figma;
+                return _homeSprite;
+            }
+
+            const int size = 128;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Bilinear;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            var pixels = new Color32[size * size];
+            for (var i = 0; i < pixels.Length; i++)
+                pixels[i] = new Color32(0, 0, 0, 0);
+
+            var fill = new Color32(31, 36, 32, 255);
+
+            for (var y = 22; y < 72; y++)
+            {
+                var t = (y - 22) / 50f;
+                var half = Mathf.RoundToInt(Mathf.Lerp(2f, 50f, t));
+                for (var x = 64 - half; x <= 64 + half; x++)
+                {
+                    if (x >= 0 && x < size)
+                        pixels[y * size + x] = fill;
+                }
+            }
+
+            for (var y = 60; y < 112; y++)
+            for (var x = 34; x < 94; x++)
+                pixels[y * size + x] = fill;
+
+            for (var y = 28; y < 58; y++)
+            for (var x = 82; x < 96; x++)
+                pixels[y * size + x] = fill;
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            _homeSprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            _homeSprite.name = "HomeIconFallback";
+            return _homeSprite;
+        }
+
+        private static Sprite _homeSprite;
+        private static bool _categoryIconsWarmed;
+        private static readonly Dictionary<YahtzeeCategory, Sprite> CategoryIcons = new Dictionary<YahtzeeCategory, Sprite>();
+
+        private static Sprite CategoryIconSprite(YahtzeeCategory category)
+        {
+            if (CategoryIcons.TryGetValue(category, out var cached) && cached != null)
+                return cached;
+
+            var resourceName = category switch
+            {
+                YahtzeeCategory.Ones => "icon_ones",
+                YahtzeeCategory.Twos => "icon_twos",
+                YahtzeeCategory.Threes => "icon_threes",
+                YahtzeeCategory.Fours => "icon_fours",
+                YahtzeeCategory.Fives => "icon_fives",
+                YahtzeeCategory.Sixes => "icon_sixes",
+                YahtzeeCategory.ThreeOfAKind => "icon_three_kind",
+                YahtzeeCategory.FourOfAKind => "icon_four_kind",
+                YahtzeeCategory.FullHouse => "icon_full_house",
+                YahtzeeCategory.SmallStraight => "icon_small_street",
+                YahtzeeCategory.LargeStraight => "icon_big_street",
+                YahtzeeCategory.Chance => "icon_chance",
+                YahtzeeCategory.Yahtzee => "icon_yadzy",
+                _ => null
+            };
+
+            Sprite sprite = null;
+            if (!string.IsNullOrEmpty(resourceName))
+                sprite = Resources.Load<Sprite>("UI/Game/Combinations/" + resourceName);
+
+            if (sprite == null)
+            {
+                var face = category switch
+                {
+                    YahtzeeCategory.Ones => 1,
+                    YahtzeeCategory.Twos => 2,
+                    YahtzeeCategory.Threes => 3,
+                    YahtzeeCategory.Fours => 4,
+                    YahtzeeCategory.Fives => 5,
+                    YahtzeeCategory.Sixes => 6,
+                    _ => 0
+                };
+                sprite = face > 0 ? BuildFaceDieIcon(face) : BuildComboIconSprite(category);
+            }
+
+            CategoryIcons[category] = sprite;
+            return sprite;
+        }
+
+        private static Sprite RollDiceIconSprite()
+        {
+            if (_rollDiceSprite != null)
+                return _rollDiceSprite;
+
+            var figma = UiFactory.FigmaMenuIcon("game_roll");
+            if (figma != null)
+            {
+                _rollDiceSprite = figma;
+                return _rollDiceSprite;
+            }
+
+            const int size = 64;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Bilinear;
+            var pixels = new Color32[size * size];
+            for (var i = 0; i < pixels.Length; i++)
+                pixels[i] = new Color32(0, 0, 0, 0);
+
+            var dieA = new Color32(255, 255, 255, 255);
+            var dieB = new Color32(255, 255, 255, 235);
+            var clear = new Color32(0, 0, 0, 0);
+
+            void Die(int ox, int oy, int s, Color32 face, int[] pips)
+            {
+                FillRoundedRect(pixels, size, ox, oy, ox + s, oy + s, 6, face);
+                var step = s / 3;
+                var origin = ox + step / 2;
+                var originY = oy + step / 2;
+                foreach (var idx in pips)
+                {
+                    var cx = origin + (idx % 3) * step;
+                    var cy = originY + (idx / 3) * step;
+                    FillCircle(pixels, size, cx, cy, Mathf.Max(2, s / 10), clear);
+                }
+            }
+
+            Die(22, 8, 30, dieB, new[] { 0, 2, 4, 6, 8 });
+            Die(8, 20, 32, dieA, new[] { 0, 8 });
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            _rollDiceSprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            _rollDiceSprite.name = "RollDiceFallback";
+            return _rollDiceSprite;
+        }
+
+        private static Sprite _rollDiceSprite;
+
+        private static Sprite BuildFaceDieIcon(int face)
+        {
+            // Figma upper-section die: 20×20 white, border #D9D9E0, radius 2, pip #2D2D2D.
+            const int size = 40;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Bilinear;
+            var pixels = new Color32[size * size];
+            var clear = new Color32(0, 0, 0, 0);
+            var body = new Color32(255, 255, 255, 255);
+            var ring = new Color32(217, 217, 224, 255); // #D9D9E0
+            var pip = new Color32(45, 45, 45, 255);     // #2D2D2D
+            for (var i = 0; i < pixels.Length; i++)
+                pixels[i] = clear;
+
+            FillRoundedRect(pixels, size, 2, 2, size - 2, size - 2, 4, body);
+            StrokeRoundedRect(pixels, size, 2, 2, size - 2, size - 2, 4, ring);
+
+            int[] Pips(int v) => v switch
+            {
+                1 => new[] { 4 },
+                2 => new[] { 0, 8 },
+                3 => new[] { 0, 4, 8 },
+                4 => new[] { 0, 2, 6, 8 },
+                5 => new[] { 0, 2, 4, 6, 8 },
+                _ => new[] { 0, 2, 3, 5, 6, 8 }
+            };
+
+            foreach (var idx in Pips(face))
+            {
+                var col = idx % 3;
+                var row = idx / 3;
+                var cx = 10 + col * 10;
+                var cy = 10 + row * 10;
+                FillRoundedRect(pixels, size, cx - 2, cy - 2, cx + 2, cy + 2, 2, pip);
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            var sprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.name = "DieFace" + face;
+            return sprite;
+        }
+
+        private static Sprite BuildComboIconSprite(YahtzeeCategory category)
+        {
+            // Figma lower-section: spaced 20×20 dice (gap 2), orange blanks for YADZY, star for Chance.
+            var orange = new Color32(240, 165, 106, 255); // #F0A56A
+            var white = new Color32(255, 255, 255, 217);  // opacity ~0.85
+            var ring = new Color32(209, 213, 219, 255);   // #D1D5DB
+            var pip = new Color32(26, 26, 26, 255);
+
+            const int die = 20;
+            const int gap = 2;
+            const int height = 22;
+            int count;
+            switch (category)
+            {
+                case YahtzeeCategory.ThreeOfAKind: count = 3; break;
+                case YahtzeeCategory.FourOfAKind:
+                case YahtzeeCategory.SmallStraight: count = 4; break;
+                case YahtzeeCategory.FullHouse:
+                case YahtzeeCategory.LargeStraight:
+                case YahtzeeCategory.Yahtzee: count = 5; break;
+                case YahtzeeCategory.Chance: count = 1; break;
+                default: count = 3; break;
+            }
+
+            var width = category == YahtzeeCategory.Chance
+                ? 22
+                : die * count + gap * Mathf.Max(0, count - 1);
+
+            if (category == YahtzeeCategory.Chance)
+            {
+                var star = UiFactory.FigmaMenuIcon("game_chance");
+                if (star != null)
+                {
+                    star.name = "Combo_Chance";
+                    return star;
+                }
+            }
+
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Point;
+            var pixels = new Color32[width * height];
+            for (var i = 0; i < pixels.Length; i++)
+                pixels[i] = new Color32(0, 0, 0, 0);
+
+            void MiniFace(int x, int y, int faceValue, bool solidOrange)
+            {
+                var face = solidOrange ? orange : white;
+                FillRoundedRect(pixels, width, x, y, x + die, y + die, 3, face);
+                StrokeRoundedRect(pixels, width, x, y, x + die, y + die, 3, ring);
+                if (solidOrange)
+                    return;
+
+                int[] map = faceValue switch
+                {
+                    1 => new[] { 4 },
+                    2 => new[] { 0, 8 },
+                    3 => new[] { 0, 4, 8 },
+                    4 => new[] { 0, 2, 6, 8 },
+                    5 => new[] { 0, 2, 4, 6, 8 },
+                    _ => new[] { 0, 2, 3, 5, 6, 8 }
+                };
+                foreach (var idx in map)
+                {
+                    var cx = x + 4 + (idx % 3) * 6;
+                    var cy = y + 4 + (idx / 3) * 6;
+                    FillRoundedRect(pixels, width, cx, cy, cx + 3, cy + 3, 1, pip);
+                }
+            }
+
+            switch (category)
+            {
+                case YahtzeeCategory.ThreeOfAKind:
+                    MiniFace(0, 1, 1, false);
+                    MiniFace(die + gap, 1, 1, false);
+                    MiniFace((die + gap) * 2, 1, 1, false);
+                    break;
+                case YahtzeeCategory.FourOfAKind:
+                    for (var i = 0; i < 4; i++)
+                        MiniFace(i * (die + gap), 1, 1, false);
+                    break;
+                case YahtzeeCategory.FullHouse:
+                    MiniFace(0, 1, 1, false);
+                    MiniFace(die + gap, 1, 1, false);
+                    MiniFace((die + gap) * 2, 1, 1, false);
+                    MiniFace((die + gap) * 3, 1, 6, false);
+                    MiniFace((die + gap) * 4, 1, 6, false);
+                    break;
+                case YahtzeeCategory.SmallStraight:
+                    for (var i = 0; i < 4; i++)
+                        MiniFace(i * (die + gap), 1, i + 1, false);
+                    break;
+                case YahtzeeCategory.LargeStraight:
+                    for (var i = 0; i < 5; i++)
+                        MiniFace(i * (die + gap), 1, i + 1, false);
+                    break;
+                case YahtzeeCategory.Yahtzee:
+                    for (var i = 0; i < 5; i++)
+                        MiniFace(i * (die + gap), 1, 0, true);
+                    break;
+                case YahtzeeCategory.Chance:
+                    FillRoundedRect(pixels, width, 1, 1, 21, 21, 2, white);
+                    StrokeRoundedRect(pixels, width, 1, 1, 21, 21, 2, ring);
+                    DrawStar(pixels, width, 11, 11, 7, 3, new Color32(58, 75, 196, 255));
+                    break;
+                default:
+                    MiniFace(0, 1, 1, false);
+                    break;
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            var sprite = Sprite.Create(texture, new Rect(0, 0, width, height), new Vector2(0.5f, 0.5f), 100f);
+            sprite.name = "Combo_" + category;
+            return sprite;
+        }
+
+        private static void FillRoundedRect(Color32[] pixels, int stride, int x0, int y0, int x1, int y1, int radius, Color32 color)
+        {
+            if (x1 <= x0 || y1 <= y0)
+                return;
+
+            radius = Mathf.Clamp(radius, 0, Mathf.Min((x1 - x0) / 2, (y1 - y0) / 2));
+            for (var y = y0; y < y1; y++)
+            for (var x = x0; x < x1; x++)
+            {
+                if (x < 0 || y < 0 || x >= stride || y * stride + x >= pixels.Length)
+                    continue;
+
+                var inside = true;
+                if (x < x0 + radius && y < y0 + radius)
+                    inside = (x - (x0 + radius)) * (x - (x0 + radius)) + (y - (y0 + radius)) * (y - (y0 + radius)) <= radius * radius;
+                else if (x >= x1 - radius && y < y0 + radius)
+                    inside = (x - (x1 - 1 - radius)) * (x - (x1 - 1 - radius)) + (y - (y0 + radius)) * (y - (y0 + radius)) <= radius * radius;
+                else if (x < x0 + radius && y >= y1 - radius)
+                    inside = (x - (x0 + radius)) * (x - (x0 + radius)) + (y - (y1 - 1 - radius)) * (y - (y1 - 1 - radius)) <= radius * radius;
+                else if (x >= x1 - radius && y >= y1 - radius)
+                    inside = (x - (x1 - 1 - radius)) * (x - (x1 - 1 - radius)) + (y - (y1 - 1 - radius)) * (y - (y1 - 1 - radius)) <= radius * radius;
+
+                if (inside)
+                    pixels[y * stride + x] = color;
+            }
+        }
+
+        private static void StrokeRoundedRect(Color32[] pixels, int stride, int x0, int y0, int x1, int y1, int radius, Color32 color)
+        {
+            // Thin ring via difference of fills — keep cheap: only edge band.
+            for (var y = y0; y < y1; y++)
+            for (var x = x0; x < x1; x++)
+            {
+                if (x < 0 || y < 0 || x >= stride)
+                    continue;
+                var onEdge = x == x0 || y == y0 || x == x1 - 1 || y == y1 - 1;
+                if (!onEdge)
+                    continue;
+                pixels[y * stride + x] = color;
+            }
+        }
+
+        private static void FillCircle(Color32[] pixels, int stride, int cx, int cy, int radius, Color32 color)
+        {
+            var r2 = radius * radius;
+            var height = pixels.Length / Mathf.Max(1, stride);
+            for (var y = cy - radius; y <= cy + radius; y++)
+            for (var x = cx - radius; x <= cx + radius; x++)
+            {
+                if (x < 0 || y < 0 || x >= stride || y >= height)
+                    continue;
+                var idx = y * stride + x;
+                if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r2)
+                    pixels[idx] = color;
+            }
+        }
+
+        private static void DrawStar(Color32[] pixels, int stride, int cx, int cy, int outer, int inner, Color32 color)
+        {
+            var height = pixels.Length / Mathf.Max(1, stride);
+            for (var y = cy - outer; y <= cy + outer; y++)
+            for (var x = cx - outer; x <= cx + outer; x++)
+            {
+                if (x < 0 || y < 0 || x >= stride || y >= height)
+                    continue;
+                var dx = x - cx;
+                var dy = y - cy;
+                var angle = Mathf.Atan2(dy, dx);
+                var dist = Mathf.Sqrt(dx * dx + dy * dy);
+                // 5-point star radius modulation
+                var sector = (angle + Mathf.PI / 2f + Mathf.PI * 2f) % (Mathf.PI * 2f / 5f);
+                var t = Mathf.Abs(sector - Mathf.PI / 5f) / (Mathf.PI / 5f);
+                var edge = Mathf.Lerp(outer, inner, t);
+                if (dist <= edge)
+                    pixels[y * stride + x] = color;
+            }
         }
 
         private void StartTurnClock(string expiresAt)
@@ -4000,6 +6124,7 @@ namespace Yahtzee.UI
             _turnWarningSent = false;
             if (string.IsNullOrEmpty(expiresAt))
             {
+                _localClockFallbackArmed = false;
                 WriteClock(-1);
                 return;
             }
@@ -4010,9 +6135,14 @@ namespace Yahtzee.UI
                     DateTimeStyles.RoundtripKind,
                     out var expires))
             {
+                _localClockFallbackArmed = false;
                 WriteClock(-1);
                 return;
             }
+
+            // Real server deadline replaces any local 30s fallback.
+            if (!_localClockFallbackArmed)
+                _localClockFallbackArmed = true;
 
             var generation = _clockGeneration;
             _ = RunTurnClock(generation, expires.UtcDateTime);
@@ -4086,7 +6216,7 @@ namespace Yahtzee.UI
 
             var me = LocalUserId();
             var seconds = Mathf.Max(1, notice.ReconnectSeconds > 0 ? notice.ReconnectSeconds : 30);
-            var name = string.IsNullOrWhiteSpace(notice.Nickname) ? "Игрок" : notice.Nickname;
+            var name = string.IsNullOrWhiteSpace(notice.Nickname) ? GameText.Get("ui.gameplay.player_default") : notice.Nickname;
 
             // Local player lost connection — MainMenu shows «Переподключиться»; keep a prompt if still here.
             if (me.HasValue && notice.UserId == me)
@@ -4190,7 +6320,7 @@ namespace Yahtzee.UI
                     top = score;
                 rows.Add(new MatchResultRow
                 {
-                    Nickname = string.IsNullOrWhiteSpace(seat.Nickname) ? (seat.IsBot ? "Бот" : "Игрок") : seat.Nickname,
+                    Nickname = string.IsNullOrWhiteSpace(seat.Nickname) ? (seat.IsBot ? GameText.Get("ui.common.bot") : GameText.Get("ui.gameplay.player_default")) : seat.Nickname,
                     Score = score,
                     IsLocal = localId.HasValue && seat.UserId == localId,
                     IsBot = seat.IsBot
@@ -4219,7 +6349,7 @@ namespace Yahtzee.UI
                 }
             }
 
-            MatchResultsBridge.Present(rows, won ? "Победа!" : "Партия окончена", false);
+            MatchResultsBridge.Present(rows, GameText.Get(won ? "ui.gameplay.victory" : "ui.gameplay.match_over"), false);
             await Task.CompletedTask;
         }
 
@@ -4310,17 +6440,16 @@ namespace Yahtzee.UI
                 {
                     HideAbsence();
                     var left = RemainingReconnectSeconds(match);
-                    ShowReturnPrompt(
-                        "Связь потеряна.\nПереподключитесь, пока матч не завершён\n("
-                        + left.ToString(CultureInfo.InvariantCulture)
-                        + " с).");
+                    ShowReturnPrompt(GameText.Format(
+                        "ui.gameplay.link_lost_prompt",
+                        left.ToString(CultureInfo.InvariantCulture)));
                     return;
                 }
 
                 HideDecision();
                 if (!_waitingDisconnect)
                 {
-                    var nick = string.IsNullOrWhiteSpace(missing.Nickname) ? "Игрок" : missing.Nickname;
+                    var nick = string.IsNullOrWhiteSpace(missing.Nickname) ? GameText.Get("ui.gameplay.player_default") : missing.Nickname;
                     StartDisconnectGrace(RemainingReconnectSeconds(match), nick);
                 }
 
@@ -4331,7 +6460,7 @@ namespace Yahtzee.UI
             {
                 HideDecision();
                 if (!_waitingDisconnect)
-                    StartDisconnectGrace(RemainingReconnectSeconds(match), "Игрок");
+                    StartDisconnectGrace(RemainingReconnectSeconds(match), GameText.Get("ui.gameplay.player_default"));
                 return;
             }
 
@@ -4379,14 +6508,14 @@ namespace Yahtzee.UI
             return Mathf.Max(1, (int)Math.Ceiling((until - DateTimeOffset.UtcNow).TotalSeconds));
         }
 
-        private string _waitingDisconnectName = "Игрок";
+        private string _waitingDisconnectName = string.Empty;
 
         private void StartDisconnectGrace(int seconds, string opponentName)
         {
             if (_waitingDisconnect)
                 return;
 
-            _waitingDisconnectName = string.IsNullOrWhiteSpace(opponentName) ? "Игрок" : opponentName;
+            _waitingDisconnectName = string.IsNullOrWhiteSpace(opponentName) ? GameText.Get("ui.gameplay.player_default") : opponentName;
             var left = Mathf.Max(1, seconds);
             _waitingDisconnect = true;
             _hasSelection = false;
@@ -4579,7 +6708,9 @@ namespace Yahtzee.UI
                 rect.anchorMax = new Vector2(0.92f, 0.72f);
                 rect.offsetMin = Vector2.zero;
                 rect.offsetMax = Vector2.zero;
-                _decisionLabel = UiFactory.CreateLabel(_decisionRoot.transform, "Text", string.Empty, 28, TextAnchor.MiddleCenter);
+                _decisionLabel = UiFactory.CreateFigmaLabel(
+                    _decisionRoot.transform, "Text", string.Empty, 15f, FontWeight.Medium,
+                    UIThemeConfig.TextPrimary, TextAlignmentOptions.Center);
                 WrapInside(_decisionLabel);
                 UiFactory.Place(_decisionLabel.rectTransform, 0.06f, 0.5f, 0.94f, 0.94f);
             }
@@ -4587,7 +6718,7 @@ namespace Yahtzee.UI
             _decisionRoot.transform.SetAsLastSibling();
             // Queues: reconnect window then W/L. Custom 1v1: wait indefinitely. No claim/bot choice UI.
             var back = FindOrCreateDecisionButton(
-                "ReturnTurn",
+                "BtnReturnTurn",
                 GameText.Get("ui.connection.reconnect"),
                 0.18f,
                 0.16f,
@@ -4602,20 +6733,19 @@ namespace Yahtzee.UI
             var staleClaim = _decisionRoot.transform.Find("ClaimWin");
             if (staleClaim != null)
                 staleClaim.gameObject.SetActive(false);
-            WrapInside(back.GetComponentInChildren<Text>());
+            WrapInside(back.GetComponentInChildren<TextMeshProUGUI>(true));
         }
 
-        private static void WrapInside(Text label)
+        private static void WrapInside(TextMeshProUGUI label)
         {
             if (label == null)
                 return;
 
-            label.horizontalOverflow = HorizontalWrapMode.Wrap;
-            label.verticalOverflow = VerticalWrapMode.Truncate;
-            label.alignByGeometry = true;
-            label.resizeTextForBestFit = true;
-            label.resizeTextMinSize = 16;
-            label.resizeTextMaxSize = Mathf.Max(16, label.fontSize);
+            label.textWrappingMode = TextWrappingModes.Normal;
+            label.overflowMode = TextOverflowModes.Ellipsis;
+            label.enableAutoSizing = true;
+            label.fontSizeMin = UiFactory.PilotPx(12f);
+            label.fontSizeMax = Mathf.Max(UiFactory.PilotPx(12f), label.fontSize);
         }
 
         private Button FindOrCreateDecisionButton(string name, string caption, float xMin, float yMin, float xMax, float yMax, UnityEngine.Events.UnityAction action)
@@ -4642,9 +6772,9 @@ namespace Yahtzee.UI
             if (button == null)
                 return;
 
-            var label = button.GetComponentInChildren<Text>(true);
+            var label = button.GetComponentInChildren<TextMeshProUGUI>(true);
             if (label != null)
-                label.text = caption;
+                label.text = caption ?? string.Empty;
         }
 
         private void EnsureAbsence(bool canReturn)
@@ -4662,17 +6792,19 @@ namespace Yahtzee.UI
                 rect.anchorMax = new Vector2(0.9f, 0.72f);
                 rect.offsetMin = Vector2.zero;
                 rect.offsetMax = Vector2.zero;
-                _absenceLabel = UiFactory.CreateLabel(_absenceRoot.transform, "Text", string.Empty, 28, TextAnchor.MiddleCenter);
+                _absenceLabel = UiFactory.CreateFigmaLabel(
+                    _absenceRoot.transform, "Text", string.Empty, 15f, FontWeight.Medium,
+                    UIThemeConfig.TextPrimary, TextAlignmentOptions.Center);
                 WrapInside(_absenceLabel);
                 UiFactory.Place(_absenceLabel.rectTransform, 0.06f, 0.12f, 0.94f, 0.88f);
-                var back = UiFactory.CreateButton(_absenceRoot.transform, "Вернуться в игру");
-                back.name = "ReturnMatch";
-                UiFactory.StyleAccent(back);
+                var back = UiFactory.CreatePrimaryButton(_absenceRoot.transform, GameText.Get("ui.gameplay.return_to_match"));
+                back.name = "BtnReturnMatch";
                 UiFactory.Place(back.GetComponent<RectTransform>(), 0.25f, 0.08f, 0.75f, 0.42f);
                 back.onClick.AddListener(OnReturnToMatch);
             }
 
-            var returnButton = _absenceRoot.transform.Find("ReturnMatch");
+            var returnButton = _absenceRoot.transform.Find("BtnReturnMatch")
+                               ?? _absenceRoot.transform.Find("ReturnMatch");
             if (returnButton != null)
                 returnButton.gameObject.SetActive(canReturn);
 

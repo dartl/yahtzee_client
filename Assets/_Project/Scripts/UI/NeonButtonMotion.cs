@@ -24,7 +24,7 @@ namespace Yahtzee.UI
         public static void Ensure(Button button)
         {
             // Forward to tactile Flat 2.5D feedback used by Classic Clean.
-            ButtonVisualFeedback.Ensure(button);
+            UiButtonPressMotion.Ensure(button);
         }
 
         private void Awake()

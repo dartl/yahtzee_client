@@ -22,6 +22,9 @@ namespace Yahtzee.UI
             DiceSkinApplier.ApplySaved();
             TableBoxSkinApplier.ApplySaved(null);
             GameText.Reload();
+            GameLocale.OnChanged -= ApplyLocaleDirection;
+            GameLocale.OnChanged += ApplyLocaleDirection;
+            ApplyLocaleDirection();
             var canvas = GetComponentInParent<Canvas>();
             UiFactory.RepairCanvas(canvas);
             if (canvas != null && canvas.GetComponent<SafeAreaFit>() == null)
@@ -37,6 +40,7 @@ namespace Yahtzee.UI
 
             Instance = this;
             Stretch(GetComponent<RectTransform>());
+            RebindScreensFromCanvas();
             EnsureLocalNetworkScreen();
             EnsureLobbyListScreen();
             EnsureCustomLobbyScreen();
@@ -47,12 +51,96 @@ namespace Yahtzee.UI
             EnsureCustomizationScreen();
             EnsureMatchResultsScreen();
             EnsureSettingsScreen();
+            EnsureCoreSceneScreens();
             FeedbackOverlay.Ensure(transform);
             Yahtzee.Audio.GameAudio.Ensure();
             StretchScreens();
 
             if (NetworkManager.Instance != null)
                 _ = NetworkManager.Instance.RefreshServiceStatusAsync();
+        }
+
+        /// <summary>
+        /// Rebuilds the serialized screen list from Canvas children.
+        /// Survives prefab rebuilds that leave Missing references in the Inspector.
+        /// </summary>
+        private void RebindScreensFromCanvas()
+        {
+            if (screens == null)
+                screens = new List<UIScreen>();
+
+            for (var index = screens.Count - 1; index >= 0; index--)
+            {
+                if (screens[index] == null)
+                    screens.RemoveAt(index);
+            }
+
+            var canvas = GetComponentInParent<Canvas>();
+            var root = canvas != null ? canvas.transform : transform.parent;
+            if (root == null)
+                return;
+
+            var found = root.GetComponentsInChildren<UIScreen>(true);
+            for (var index = 0; index < found.Length; index++)
+            {
+                var screen = found[index];
+                if (screen == null)
+                    continue;
+
+                // Prefer the first instance of each ScreenType; destroy accidental duplicates.
+                var existing = FindScreen(screen.Type);
+                if (existing == null)
+                {
+                    screens.Add(screen);
+                    continue;
+                }
+
+                if (existing == screen)
+                    continue;
+
+                // Keep the one already registered; drop extras created by prefab rebuilds.
+                if (screen.gameObject != existing.gameObject)
+                    Destroy(screen.gameObject);
+            }
+        }
+
+        private void EnsureCoreSceneScreens()
+        {
+            EnsureScreenPresent<MainMenuScreen>("Screen_MainMenu");
+            EnsureScreenPresent<MatchmakingScreen>("Screen_Matchmaking");
+            EnsureScreenPresent<GameplayScreen>("Screen_Gameplay");
+            EnsureScreenPresent<BannedOverlayScreen>("Screen_BannedOverlay");
+        }
+
+        private void EnsureScreenPresent<T>(string name) where T : UIScreen
+        {
+            if (FindScreenByType<T>() != null)
+                return;
+
+            screens.Add(CreateRuntimeScreen<T>(name));
+        }
+
+        private UIScreen FindScreen(ScreenType type)
+        {
+            for (var index = 0; index < screens.Count; index++)
+            {
+                var screen = screens[index];
+                if (screen != null && screen.Type == type)
+                    return screen;
+            }
+
+            return null;
+        }
+
+        private T FindScreenByType<T>() where T : UIScreen
+        {
+            for (var index = 0; index < screens.Count; index++)
+            {
+                if (screens[index] is T typed)
+                    return typed;
+            }
+
+            return null;
         }
 
         private void StretchScreens()
@@ -227,14 +315,45 @@ namespace Yahtzee.UI
 
         private T CreateRuntimeScreen<T>(string name) where T : UIScreen
         {
-            var screenObject = new GameObject(name, typeof(RectTransform));
-            screenObject.layer = gameObject.layer;
-            screenObject.SetActive(false);
             var parent = transform;
             var canvas = GetComponentInParent<Canvas>();
             if (canvas != null)
                 parent = canvas.transform;
 
+            var catalog = UiPrefabCatalog.Active;
+            GameObject screenObject = null;
+            if (catalog != null)
+            {
+                // Prefer the matching screen prefab when available.
+                GameObject prefab = null;
+                if (typeof(T) == typeof(OnlineMenuScreen)) prefab = catalog.screenOnlineMenu;
+                else if (typeof(T) == typeof(OfflineMenuScreen)) prefab = catalog.screenOfflineMenu;
+                else if (typeof(T) == typeof(LobbyListScreen)) prefab = catalog.screenLobbyList;
+                else if (typeof(T) == typeof(LeaderboardScreen)) prefab = catalog.screenLeaderboard;
+                else if (typeof(T) == typeof(ShopWindowController)) prefab = catalog.screenShop;
+                else if (typeof(T) == typeof(CustomizationWindowController)) prefab = catalog.screenCustomization;
+                else if (typeof(T) == typeof(MatchResultsScreen)) prefab = catalog.screenMatchResults;
+                else if (typeof(T) == typeof(SettingsScreen)) prefab = catalog.screenSettings;
+                else if (typeof(T) == typeof(CustomLobbyScreen)) prefab = catalog.screenCustomLobby;
+                else if (typeof(T) == typeof(LocalNetworkScreen)) prefab = catalog.screenLocalNetwork;
+                else if (typeof(T) == typeof(MatchmakingScreen)) prefab = catalog.screenMatchmaking;
+
+                if (prefab != null)
+                {
+                    // Stay inactive until Show — avoids Selectable registry churn at boot.
+                    screenObject = UiFactory.InstantiateControl(prefab, parent, name, activate: false);
+                    Stretch(screenObject.GetComponent<RectTransform>());
+                    var typed = screenObject.GetComponent<T>();
+                    if (typed != null)
+                        return typed;
+                    typed = screenObject.AddComponent<T>();
+                    return typed;
+                }
+            }
+
+            screenObject = new GameObject(name, typeof(RectTransform));
+            screenObject.layer = gameObject.layer;
+            screenObject.SetActive(false);
             screenObject.transform.SetParent(parent, false);
             Stretch(screenObject.GetComponent<RectTransform>());
             return screenObject.AddComponent<T>();
@@ -244,13 +363,32 @@ namespace Yahtzee.UI
         {
             NetworkManager.OnUserBanned += HandleUserBanned;
             NetworkManager.OnConnectionLost += HandleConnectionLost;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged += HandlePlayModeStateChanged;
+#endif
         }
 
         private void OnDisable()
         {
             NetworkManager.OnUserBanned -= HandleUserBanned;
             NetworkManager.OnConnectionLost -= HandleConnectionLost;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged -= HandlePlayModeStateChanged;
+#endif
+            // Hierarchy teardown disables children first; neutralize while we still can.
+            UiFactory.NeutralizeSelectableRegistry();
         }
+
+#if UNITY_EDITOR
+        private static void HandlePlayModeStateChanged(UnityEditor.PlayModeStateChange state)
+        {
+            // ExitingEditMode = entering Play; ExitingPlayMode = leaving Play.
+            // Must neutralize BEFORE Unity mass-disables Selectables or OnDisable IndexOutOfRanges.
+            if (state == UnityEditor.PlayModeStateChange.ExitingEditMode
+                || state == UnityEditor.PlayModeStateChange.ExitingPlayMode)
+                UiFactory.NeutralizeSelectableRegistry();
+        }
+#endif
 
         private void Start()
         {
@@ -265,8 +403,16 @@ namespace Yahtzee.UI
 
         private void OnDestroy()
         {
+            // Play Mode exit destroys UI before/while Selectable.OnDisable runs — neutralize first.
+            UiFactory.NeutralizeSelectableRegistry();
+
             if (Instance == this)
                 Instance = null;
+        }
+
+        private void OnApplicationQuit()
+        {
+            UiFactory.NeutralizeSelectableRegistry();
         }
 
         public T GetScreen<T>() where T : UIScreen
@@ -282,12 +428,12 @@ namespace Yahtzee.UI
 
         public void SwitchToScreen(ScreenType type)
         {
-            UIScreen selected = null;
-            for (var index = 0; index < screens.Count; index++)
+            // Last-chance rebind if Inspector refs were cleared (e.g. prefab library rebuild).
+            var selected = FindScreen(type);
+            if (selected == null)
             {
-                var screen = screens[index];
-                if (screen != null && screen.Type == type)
-                    selected = screen;
+                RebindScreensFromCanvas();
+                selected = FindScreen(type);
             }
 
             if (selected == null)
@@ -296,12 +442,19 @@ namespace Yahtzee.UI
                 return;
             }
 
+            // Heal uGUI Selectable registry before mass Hide/Show (prevents OnDisable IndexOutOfRange).
+            UiFactory.SanitizeSelectableRegistry();
+
             for (var index = 0; index < screens.Count; index++)
             {
                 var screen = screens[index];
                 if (screen != null)
                     screen.Hide();
             }
+
+            // Shared canvas: gameplay sets Pilot 375×840; every other screen expects menu 1080.
+            if (type != ScreenType.Gameplay)
+                UiFactory.FitCanvas(selected.GetComponentInParent<Canvas>());
 
             selected.Show();
         }
@@ -327,6 +480,17 @@ namespace Yahtzee.UI
                 return;
 
             SwitchToScreen(ScreenType.MainMenu);
+        }
+
+        private static void ApplyLocaleDirection()
+        {
+            var rtl = GameLocale.IsRightToLeft;
+            var labels = UnityEngine.Object.FindObjectsByType<TMPro.TextMeshProUGUI>(FindObjectsInactive.Include);
+            for (var i = 0; i < labels.Length; i++)
+            {
+                if (labels[i] != null)
+                    labels[i].isRightToLeftText = rtl;
+            }
         }
     }
 }

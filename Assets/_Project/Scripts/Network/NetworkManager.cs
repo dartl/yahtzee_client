@@ -12,6 +12,7 @@ using UnityEngine;
 using UnityEngine.Networking;
 using Yahtzee.Core;
 using Yahtzee.Feedback;
+using Yahtzee.Localization;
 
 namespace Yahtzee.Network
 {
@@ -261,25 +262,19 @@ namespace Yahtzee.Network
         {
             if (!IsDeviceId(deviceId))
             {
-                OnRequestFailed?.Invoke(
-                    "VALIDATION_ERROR",
-                    "Идентификатор устройства должен содержать от 8 до 128 символов: буквы, цифры, точка, _, : или -.");
+                OnRequestFailed?.Invoke("VALIDATION_ERROR", GameText.FromError("VALIDATION_ERROR"));
                 return false;
             }
 
             if (string.IsNullOrWhiteSpace(deviceSecret) || deviceSecret.Length < 32 || deviceSecret.Length > 128)
             {
-                OnRequestFailed?.Invoke(
-                    "VALIDATION_ERROR",
-                    "Секрет устройства должен содержать от 32 до 128 символов.");
+                OnRequestFailed?.Invoke("VALIDATION_ERROR", GameText.FromError("VALIDATION_ERROR"));
                 return false;
             }
 
             if (!IsPlatform(platform))
             {
-                OnRequestFailed?.Invoke(
-                    "VALIDATION_ERROR",
-                    "Платформа должна быть одной из: android, ios, webgl, pc.");
+                OnRequestFailed?.Invoke("VALIDATION_ERROR", GameText.FromError("VALIDATION_ERROR"));
                 return false;
             }
 
@@ -339,7 +334,7 @@ namespace Yahtzee.Network
 
             if (auth == null || string.IsNullOrEmpty(auth.Token))
             {
-                OnRequestFailed?.Invoke("INVALID_RESPONSE", "Сервер не выдал токен.");
+                OnRequestFailed?.Invoke("INVALID_RESPONSE", GameText.FromError("INVALID_RESPONSE"));
                 return false;
             }
 
@@ -989,7 +984,9 @@ namespace Yahtzee.Network
             var failure = NetworkException.From(response.StatusCode, response.Body);
             if (response.StatusCode == 403 && (failure.ErrorCode == "INVALID_PASSWORD" || failure.ErrorCode == "INVALID_LOBBY_PASSWORD"))
             {
-                OnLobbyJoinFailed?.Invoke(string.IsNullOrEmpty(failure.Message) ? "Неверный пароль от комнаты" : failure.Message);
+                OnLobbyJoinFailed?.Invoke(string.IsNullOrEmpty(failure.Message)
+                    ? GameText.Get("ui.lobby.wrong_password")
+                    : failure.Message);
                 return false;
             }
 
@@ -1332,7 +1329,7 @@ namespace Yahtzee.Network
 
                 if (error.Error == "RECONNECT_EXPIRED")
                 {
-                    OnRequestFailed?.Invoke(error.Error, ReadReason(response.Body, "Время на возвращение в матч истекло."));
+                    OnRequestFailed?.Invoke(error.Error, ReadReason(response.Body, GameText.FromError("RECONNECT_EXPIRED")));
                     return;
                 }
             }
@@ -1455,7 +1452,7 @@ namespace Yahtzee.Network
                     var failure = JsonConvert.DeserializeObject<PusherErrorData>(dataJson, NetworkJson.Settings);
                     var message = failure != null && !string.IsNullOrEmpty(failure.Message)
                         ? failure.Message
-                        : "Ошибка Reverb.";
+                        : GameText.Get("ui.connection.lost_match");
                     var exception = new NetworkException(0, "REVERB", message);
                     _socketIdTcs?.TrySetException(exception);
                     _subscribeTcs?.TrySetException(exception);
@@ -1534,7 +1531,7 @@ namespace Yahtzee.Network
 
             Debug.LogWarning("Yahtzee socket error: " + error);
             if (!_socketReady)
-                FailSocketWait(string.IsNullOrEmpty(error) ? "Ошибка Reverb." : error);
+                FailSocketWait(string.IsNullOrEmpty(error) ? GameText.Get("ui.connection.lost_match") : error);
         }
 
         private void HandleClose(int generation)
@@ -1545,7 +1542,7 @@ namespace Yahtzee.Network
             websocket = null;
             if (!_socketReady)
             {
-                FailSocketWait("Соединение с Reverb закрылось.");
+                FailSocketWait(GameText.Get("ui.connection.lost_match"));
                 return;
             }
 
@@ -1709,7 +1706,7 @@ namespace Yahtzee.Network
 
         private static void PublishBan(string body)
         {
-            LastBanReason = ReadReason(body, "Вы заблокированы.");
+            LastBanReason = ReadReason(body, GameText.Get("ui.common.banned"));
             LastBanUntil = ReadBanUntil(body);
             OnUserBanned?.Invoke(LastBanReason);
         }

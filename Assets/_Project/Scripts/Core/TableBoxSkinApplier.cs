@@ -37,7 +37,8 @@ namespace Yahtzee.Core
             var look = SkinVisuals.Table(slug);
             var board = BoardSkinConfig.Active;
             EnsureMaterials();
-            Paint(_felt, look.Felt, board.floorSmoothness, 0f);
+            // Page surround must read as flat Figma #FFFFFF — Lit + studio lights wash it to gray.
+            Paint(_felt, look.Felt, 0f, 0f);
             Paint(_rails, look.Rails, board.wallSmoothness, 0.04f);
             ApplyToRenderers();
             EnsureCorners(look.GoldCorners);
@@ -46,10 +47,23 @@ namespace Yahtzee.Core
 
         private void EnsureMaterials()
         {
-            if (_felt == null)
-                _felt = CreateLit("TableFelt");
+            if (_felt == null || !IsUnlit(_felt))
+            {
+                if (_felt != null)
+                    Destroy(_felt);
+                _felt = CreateUnlit("TableFelt");
+            }
+
             if (_rails == null)
                 _rails = CreateLit("TableRails");
+        }
+
+        private static bool IsUnlit(Material material)
+        {
+            if (material == null || material.shader == null)
+                return false;
+            var name = material.shader.name;
+            return name.IndexOf("Unlit", System.StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private void ApplyToRenderers()
@@ -73,7 +87,11 @@ namespace Yahtzee.Core
                     continue;
 
                 if (renderer.transform == transform)
+                {
                     renderer.sharedMaterial = _felt;
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                }
             }
         }
 
@@ -144,6 +162,19 @@ namespace Yahtzee.Core
             return material;
         }
 
+        private static Material CreateUnlit(string materialName)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null)
+                shader = Shader.Find("Unlit/Color");
+            if (shader == null)
+                shader = Shader.Find("Sprites/Default");
+
+            var material = new Material(shader);
+            material.name = materialName;
+            return material;
+        }
+
         private static void Paint(Material material, Color color, float smoothness, float metallic)
         {
             if (material == null)
@@ -152,6 +183,8 @@ namespace Yahtzee.Core
             material.color = color;
             if (material.HasProperty("_BaseColor"))
                 material.SetColor("_BaseColor", color);
+            if (material.HasProperty("_Color"))
+                material.SetColor("_Color", color);
             if (material.HasProperty("_Smoothness"))
                 material.SetFloat("_Smoothness", smoothness);
             if (material.HasProperty("_Metallic"))

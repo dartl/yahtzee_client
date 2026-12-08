@@ -7,6 +7,17 @@ namespace Yahtzee.Localization
     {
         public const string Russian = "ru";
         public const string English = "en";
+        public const string Spanish = "es";
+        public const string PortugueseBrazil = "pt-br";
+        public const string Indonesian = "id";
+        public const string German = "de";
+        public const string French = "fr";
+        public const string Japanese = "ja";
+        public const string Korean = "ko";
+        public const string Turkish = "tr";
+        public const string Arabic = "ar";
+        public const string ChineseSimplified = "zh-cn";
+        public const string Hindi = "hi";
 
         private const string PrefKey = "yahtzee.locale";
 
@@ -26,6 +37,9 @@ namespace Yahtzee.Localization
             }
         }
 
+        public static bool IsRightToLeft =>
+            string.Equals(Current, Arabic, StringComparison.Ordinal);
+
         public static void Set(string locale)
         {
             var normalized = Normalize(locale);
@@ -44,9 +58,34 @@ namespace Yahtzee.Localization
             if (string.IsNullOrWhiteSpace(locale))
                 return Russian;
 
-            locale = locale.Trim().ToLowerInvariant();
+            locale = locale.Trim().ToLowerInvariant().Replace('_', '-');
+
             if (locale.StartsWith("en", StringComparison.Ordinal))
                 return English;
+            if (locale.StartsWith("es", StringComparison.Ordinal))
+                return Spanish;
+            if (locale.StartsWith("pt", StringComparison.Ordinal))
+                return PortugueseBrazil;
+            if (locale.StartsWith("id", StringComparison.Ordinal) || locale.StartsWith("in", StringComparison.Ordinal))
+                return Indonesian;
+            if (locale.StartsWith("de", StringComparison.Ordinal))
+                return German;
+            if (locale.StartsWith("fr", StringComparison.Ordinal))
+                return French;
+            if (locale.StartsWith("ja", StringComparison.Ordinal))
+                return Japanese;
+            if (locale.StartsWith("ko", StringComparison.Ordinal))
+                return Korean;
+            if (locale.StartsWith("tr", StringComparison.Ordinal))
+                return Turkish;
+            if (locale.StartsWith("ar", StringComparison.Ordinal))
+                return Arabic;
+            if (locale.StartsWith("zh", StringComparison.Ordinal))
+                return ChineseSimplified;
+            if (locale.StartsWith("hi", StringComparison.Ordinal))
+                return Hindi;
+            if (locale.StartsWith("ru", StringComparison.Ordinal))
+                return Russian;
 
             return Russian;
         }
@@ -56,7 +95,37 @@ namespace Yahtzee.Localization
             if (PlayerPrefs.HasKey(PrefKey))
                 return Normalize(PlayerPrefs.GetString(PrefKey));
 
-            return Application.systemLanguage == SystemLanguage.Russian ? Russian : English;
+            switch (Application.systemLanguage)
+            {
+                case SystemLanguage.English:
+                    return English;
+                case SystemLanguage.Spanish:
+                    return Spanish;
+                case SystemLanguage.Portuguese:
+                    return PortugueseBrazil;
+                case SystemLanguage.Indonesian:
+                    return Indonesian;
+                case SystemLanguage.German:
+                    return German;
+                case SystemLanguage.French:
+                    return French;
+                case SystemLanguage.Japanese:
+                    return Japanese;
+                case SystemLanguage.Korean:
+                    return Korean;
+                case SystemLanguage.Turkish:
+                    return Turkish;
+                case SystemLanguage.Arabic:
+                    return Arabic;
+                case SystemLanguage.ChineseSimplified:
+                case SystemLanguage.Chinese:
+                    return ChineseSimplified;
+                case SystemLanguage.Russian:
+                    return Russian;
+                default:
+                    // Hindi is not in older SystemLanguage enums on all Unity versions.
+                    return English;
+            }
         }
     }
 }

@@ -33,12 +33,11 @@ namespace Yahtzee.UI
             UiFactory.ApplyOpaqueMenuBackground(rect);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
-            var landscape = Screen.width > Screen.height;
-            if (!_built || landscape != _layoutLandscape)
+            if (!_built)
             {
                 Rebuild();
                 _built = true;
-                _layoutLandscape = landscape;
+                _layoutLandscape = Screen.width > Screen.height;
             }
 
             RefreshFields();
@@ -60,21 +59,8 @@ namespace Yahtzee.UI
             if (!isActiveAndEnabled)
                 return;
 
+            // Locale labels change — rebuild once, outside RectTransform callbacks.
             Rebuild();
-            RefreshFields();
-        }
-
-        private void OnRectTransformDimensionsChange()
-        {
-            if (!isActiveAndEnabled || !_built)
-                return;
-
-            var landscape = Screen.width > Screen.height;
-            if (landscape == _layoutLandscape)
-                return;
-
-            Rebuild();
-            _layoutLandscape = landscape;
             RefreshFields();
         }
 
@@ -140,8 +126,8 @@ namespace Yahtzee.UI
             var export = UiFactory.AddMenuAction(content, GameText.Get("ui.settings.export_data"), false);
             export.onClick.AddListener(() => _ = ExportData());
 
-            var delete = UiFactory.AddMenuAction(content, GameText.Get("ui.settings.delete_account"), false);
-            UiFactory.StyleDestructive(delete);
+            var delete = UiFactory.CreateDestructiveButton(content, GameText.Get("ui.settings.delete_account"));
+            UiFactory.SizeMenuAction(delete);
             delete.onClick.AddListener(() => _ = DeleteAccount());
 
             var note = UiFactory.CreateLabel(content, "BtNote", GameText.Get("ui.settings.bluetooth_note"), 18, TextAnchor.MiddleCenter);
@@ -207,7 +193,7 @@ namespace Yahtzee.UI
                 _musicToggle.isOn = GameAudio.MusicEnabled;
             PaintLanguage();
 
-            var nickname = GameLocale.Current == GameLocale.Russian ? "Гость" : "Guest";
+            var nickname = GameText.Get("ui.common.guest");
             if (NetworkManager.Instance != null && NetworkManager.Instance.CurrentUser != null
                 && !string.IsNullOrWhiteSpace(NetworkManager.Instance.CurrentUser.Nickname))
                 nickname = NetworkManager.Instance.CurrentUser.Nickname;

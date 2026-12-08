@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Yahtzee.Audio;
 using Yahtzee.Core;
+using Yahtzee.Localization;
 
 namespace Yahtzee.UI
 {
@@ -25,30 +26,15 @@ namespace Yahtzee.UI
             UiFactory.ApplyOpaqueMenuBackground(rect);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
-            var landscape = Screen.width > Screen.height;
-            if (!_built || landscape != _layoutLandscape)
+            if (!_built)
             {
                 Rebuild();
                 _built = true;
-                _layoutLandscape = landscape;
+                _layoutLandscape = Screen.width > Screen.height;
             }
 
             Paint();
             UiMotion.PopIn(transform);
-        }
-
-        private void OnRectTransformDimensionsChange()
-        {
-            if (!isActiveAndEnabled || !_built)
-                return;
-
-            var landscape = Screen.width > Screen.height;
-            if (landscape == _layoutLandscape)
-                return;
-
-            Rebuild();
-            _layoutLandscape = landscape;
-            Paint();
         }
 
         private void Rebuild()
@@ -63,7 +49,7 @@ namespace Yahtzee.UI
             var landscape = Screen.width > Screen.height;
             var content = UiFactory.BeginScrollForm(transform, out var scroll);
 
-            _headline = UiFactory.AddMenuTitle(content, "Итоги партии");
+            _headline = UiFactory.AddMenuTitle(content, GameText.Get("ui.results.headline"));
 
             var listObject = new GameObject("List", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
             listObject.layer = gameObject.layer;
@@ -93,12 +79,10 @@ namespace Yahtzee.UI
             actionsLayout.childForceExpandWidth = true;
             actionsLayout.childForceExpandHeight = true;
 
-            _menuButton = UiFactory.CreateButton(actions.transform, "В меню");
-            UiFactory.StyleGlass(_menuButton);
+            _menuButton = UiFactory.CreateButton(actions.transform, GameText.Get("ui.common.to_menu"));
             _menuButton.onClick.AddListener(ReturnToMenu);
 
-            _rematchButton = UiFactory.CreateButton(actions.transform, "Ещё раз");
-            UiFactory.StyleAccent(_rematchButton);
+            _rematchButton = UiFactory.CreatePrimaryButton(actions.transform, GameText.Get("ui.results.rematch"));
             _rematchButton.onClick.AddListener(Rematch);
 
             UiFactory.FinalizeMenuForm(scroll);
@@ -108,7 +92,7 @@ namespace Yahtzee.UI
         {
             if (_headline != null)
                 _headline.text = string.IsNullOrWhiteSpace(MatchResultsBridge.Headline)
-                    ? "Итоги партии"
+                    ? GameText.Get("ui.results.headline")
                     : MatchResultsBridge.Headline;
 
             if (_rematchButton != null)
@@ -145,7 +129,7 @@ namespace Yahtzee.UI
                 UiFactory.SizeMenuRow(line.GetComponent<RectTransform>(), 56f);
 
                 var place = (index + 1).ToString(CultureInfo.InvariantCulture) + ".";
-                var name = row == null ? "—" : row.Nickname + (row.IsBot ? " (бот)" : string.Empty);
+                var name = row == null ? "—" : row.Nickname + (row.IsBot ? " (" + GameText.Get("ui.common.bot") + ")" : string.Empty);
                 var score = row == null ? "0" : row.Score.ToString(CultureInfo.InvariantCulture);
                 var mmr = row == null || row.MmrDelta == 0
                     ? string.Empty

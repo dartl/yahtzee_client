@@ -117,11 +117,11 @@ namespace Yahtzee.UI
             if (_titleText != null)
             {
                 if (_queueMode == 1)
-                    _titleText.text = "Рейтинговый поиск";
+                    _titleText.text = GameText.Get("ui.matchmaking.title_ranked");
                 else if (_queueMode == 2)
-                    _titleText.text = "Турнир";
+                    _titleText.text = GameText.Get("ui.matchmaking.title_tournament");
                 else
-                    _titleText.text = "Быстрый поиск";
+                    _titleText.text = GameText.Get("ui.matchmaking.title_quick");
             }
             WriteTimer();
             WriteEstimate(null);
@@ -412,13 +412,13 @@ namespace Yahtzee.UI
 
             if (response == null || !response.EstimatedWaitTime.HasValue)
             {
-                estimatedTimeText.text = "Примерное время ожидания: …";
+                estimatedTimeText.text = GameText.Get("ui.matchmaking.eta_unknown");
                 return;
             }
 
-            estimatedTimeText.text = "Примерное время ожидания: "
-                + response.EstimatedWaitTime.Value.ToString(CultureInfo.InvariantCulture)
-                + " сек";
+            estimatedTimeText.text = GameText.Format(
+                "ui.matchmaking.eta_seconds",
+                response.EstimatedWaitTime.Value.ToString(CultureInfo.InvariantCulture));
         }
 
         private void WriteQueueCount(MatchmakingResponse response)
@@ -436,15 +436,16 @@ namespace Yahtzee.UI
             var count = response != null && response.QueueCount.HasValue
                 ? Mathf.Max(1, response.QueueCount.Value)
                 : 1;
-            _queueCountText.text = "сейчас в поиске игры ~"
-                + count.ToString(CultureInfo.InvariantCulture);
+            _queueCountText.text = GameText.Format(
+                "ui.matchmaking.queue_approx",
+                count.ToString(CultureInfo.InvariantCulture));
         }
 
         private void EnsureWidgets()
         {
             if (timerText == null)
             {
-                _titleText = UiFactory.CreateAutoLabel(transform, "Title", "Быстрый поиск", TextAlignmentOptions.Center);
+                _titleText = UiFactory.CreateAutoLabel(transform, "Title", GameText.Get("ui.matchmaking.title_quick"), TextAlignmentOptions.Center);
                 UiFactory.Place(_titleText.rectTransform, 0.12f, 0.72f, 0.88f, 0.88f);
 
                 timerText = UiFactory.CreateAutoLabel(transform, "Timer", "00:00", TextAlignmentOptions.Center);
@@ -456,7 +457,7 @@ namespace Yahtzee.UI
                 estimatedTimeText = UiFactory.CreateAutoLabel(
                     transform,
                     "Estimate",
-                    "Примерное время ожидания: …",
+                    GameText.Get("ui.matchmaking.eta_unknown"),
                     TextAlignmentOptions.Center);
                 UiFactory.Place(estimatedTimeText.rectTransform, 0.08f, 0.34f, 0.92f, 0.48f);
             }
@@ -465,7 +466,7 @@ namespace Yahtzee.UI
 
             if (cancelSearchButton == null)
             {
-                cancelSearchButton = UiFactory.CreateButton(transform, "Отмена");
+                cancelSearchButton = UiFactory.CreateButton(transform, GameText.Get("ui.common.cancel"));
                 UiFactory.Place(cancelSearchButton.GetComponent<RectTransform>(), 0.28f, 0.08f, 0.72f, 0.2f);
                 if (isActiveAndEnabled && !_wired)
                 {
@@ -491,7 +492,7 @@ namespace Yahtzee.UI
                 _queueCountText = UiFactory.CreateAutoLabel(
                     transform,
                     "QueueCount",
-                    "сейчас в поиске игры ~1",
+                    GameText.Format("ui.matchmaking.queue_approx", "1"),
                     TextAlignmentOptions.TopRight);
             }
 
@@ -525,17 +526,15 @@ namespace Yahtzee.UI
             var message = UiFactory.CreateAutoLabel(
                 _patiencePanel.transform,
                 "Message",
-                "Пока что не удается найти игрока с равным навыком игры, пожалуйста, ожидайте или попробуйте позже.",
+                GameText.Get("ui.matchmaking.patience_body"),
                 TextAlignmentOptions.Center);
             message.enableWordWrapping = true;
             message.overflowMode = TextOverflowModes.Overflow;
             UiFactory.Place(message.rectTransform, 0.08f, 0.48f, 0.92f, 0.82f);
 
-            _continueWaitButton = UiFactory.CreateButton(_patiencePanel.transform, "Продолжить ожидать");
-            UiFactory.StyleAccent(_continueWaitButton);
+            _continueWaitButton = UiFactory.CreatePrimaryButton(_patiencePanel.transform, GameText.Get("ui.matchmaking.continue_wait"));
             UiFactory.Place(_continueWaitButton.GetComponent<RectTransform>(), 0.18f, 0.28f, 0.82f, 0.4f);
-            _leaveMenuButton = UiFactory.CreateButton(_patiencePanel.transform, "Назад");
-            UiFactory.StyleGlass(_leaveMenuButton);
+            _leaveMenuButton = UiFactory.CreateButton(_patiencePanel.transform, GameText.Get("ui.common.back"));
             UiFactory.Place(_leaveMenuButton.GetComponent<RectTransform>(), 0.18f, 0.12f, 0.82f, 0.24f);
 
             if (isActiveAndEnabled && _wired)

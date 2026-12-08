@@ -13,6 +13,14 @@ namespace Yahtzee.UI
 
         public virtual void Hide()
         {
+            if (!gameObject.activeSelf)
+                return;
+
+            // Compact any corrupt uGUI Selectable slots first, then detach this screen's
+            // controls so Selectable.OnDisable is a no-op (avoids IndexOutOfRange when
+            // s_SelectableCount is already 0 but m_EnableCalled is still true).
+            UiFactory.SanitizeSelectableRegistry();
+            UiFactory.PrepareSelectablesForTeardown(transform);
             gameObject.SetActive(false);
         }
     }

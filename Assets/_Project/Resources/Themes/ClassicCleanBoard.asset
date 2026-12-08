@@ -16,25 +16,25 @@ MonoBehaviour:
   skinName: Classic Clean
   diceSlug: classic-dice
   tableSlug: classic-felt
-  floorColor: {r: 0.9725491, g: 0.9803922, b: 0.9882354, a: 1}
-  wallColor: {r: 0.2039216, g: 0.2509804, b: 0.3294118, a: 1}
-  rimColor: {r: 0.1176471, g: 0.1617647, b: 0.2313726, a: 1}
-  floorSmoothness: 0.08
-  wallSmoothness: 0.12
-  rimSmoothness: 0.12
+  floorColor: {r: 0.15294118, g: 0.2509804, b: 0.6039216, a: 1}
+  wallColor: {r: 0.7882353, g: 0.5411765, b: 0.29411766, a: 1}
+  rimColor: {r: 0.47843137, g: 0.2784314, b: 0.1254902, a: 1}
+  floorSmoothness: 0.18
+  wallSmoothness: 0.22
+  rimSmoothness: 0.18
   rimEmission: 0
-  tableFelt: {r: 0.8862745, g: 0.9098039, b: 0.9411765, a: 1}
-  tableRails: {r: 0.1176471, g: 0.1617647, b: 0.2313726, a: 1}
+  tableFelt: {r: 0.9607843, g: 0.9529412, b: 0.9372549, a: 1}
+  tableRails: {r: 0.6039216, g: 0.37254903, b: 0.17254902, a: 1}
   goldCorners: 0
   diceBody: {r: 0.9803922, g: 0.9803922, b: 0.9803922, a: 1}
-  dicePips: {r: 0.1176471, g: 0.1372549, b: 0.1647059, a: 1}
-  dicePipAce: {r: 0.86, g: 0.22, b: 0.22, a: 1}
+  dicePips: {r: 0.12156863, g: 0.14117648, b: 0.1254902, a: 1}
+  dicePipAce: {r: 0.9411765, g: 0.65882355, b: 0.38431373, a: 1}
   diceSmoothness: 0.55
-  redAcePip: 1
-  cameraBackground: {r: 0.8862745, g: 0.9098039, b: 0.9411765, a: 1}
-  ambientLight: {r: 0.72, g: 0.76, b: 0.84, a: 1}
-  keyLightColor: {r: 1, g: 0.98, b: 0.95, a: 1}
-  keyLightIntensity: 1.2
-  fillLightColor: {r: 0.85, g: 0.9, b: 0.98, a: 1}
-  fillLightIntensity: 0.4
+  redAcePip: 0
+  cameraBackground: {r: 0.9607843, g: 0.9529412, b: 0.9372549, a: 1}
+  ambientLight: {r: 0.96, g: 0.96, b: 0.95, a: 1}
+  keyLightColor: {r: 1, g: 0.98, b: 0.94, a: 1}
+  keyLightIntensity: 1.15
+  fillLightColor: {r: 0.75, g: 0.82, b: 0.95, a: 1}
+  fillLightIntensity: 0.45
   enableBloom: 0

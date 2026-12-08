@@ -36,30 +36,15 @@ namespace Yahtzee.UI
             ApplyOpaqueMenuBackground(rect);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
-            var landscape = Screen.width > Screen.height;
-            if (!_built || landscape != _layoutLandscape || rect.rect.width < 80f)
+            if (!_built || rect.rect.width < 80f)
             {
                 Rebuild();
                 _built = true;
-                _layoutLandscape = landscape;
+                _layoutLandscape = Screen.width > Screen.height;
             }
 
             RefreshStatus();
             UiMotion.PopIn(transform);
-        }
-
-        private void OnRectTransformDimensionsChange()
-        {
-            if (!isActiveAndEnabled || !_built)
-                return;
-
-            var landscape = Screen.width > Screen.height;
-            if (landscape == _layoutLandscape)
-                return;
-
-            Rebuild();
-            _layoutLandscape = landscape;
-            RefreshStatus();
         }
 
         private static void ApplyOpaqueMenuBackground(RectTransform screen)
@@ -222,18 +207,18 @@ namespace Yahtzee.UI
             var content = UiFactory.BeginScrollForm(transform, out var scroll);
             var row = UiFactory.MenuActionHeight;
 
-            UiFactory.AddMenuTitle(content, "Создать комнату", "Своё лобби · онлайн");
-            AddCaption(content, "Название комнаты");
-            _roomNameInput = AddLineField(content, "RoomName", "необязательно", InputField.ContentType.Standard);
+            UiFactory.AddMenuTitle(content, GameText.Get("ui.lobby.create_title"), GameText.Get("ui.lobby.create_subtitle"));
+            AddCaption(content, GameText.Get("ui.lobby.room_name"));
+            _roomNameInput = AddLineField(content, "RoomName", GameText.Get("ui.common.optional"), InputField.ContentType.Standard);
             _roomNameInput.characterLimit = 32;
             UiFactory.SizeMenuAction(_roomNameInput.GetComponent<RectTransform>(), row);
 
-            AddCaption(content, "Сколько игроков");
+            AddCaption(content, GameText.Get("ui.lobby.player_count"));
             _playerButtons = PlaceChoiceRow(content, new[] { "2", "3", "4" }, row,
                 value => SelectPlayers(int.Parse(value, CultureInfo.InvariantCulture)));
             Paint(_playerButtons, "2");
 
-            AddCaption(content, "Секунд на ход");
+            AddCaption(content, GameText.Get("ui.lobby.turn_seconds"));
             var captions = new string[TurnChoices.Length];
             for (var index = 0; index < TurnChoices.Length; index++)
                 captions[index] = TurnChoices[index].ToString(CultureInfo.InvariantCulture);
@@ -241,8 +226,8 @@ namespace Yahtzee.UI
                 value => SelectTurn(int.Parse(value, CultureInfo.InvariantCulture)));
             Paint(_timeButtons, "60");
 
-            AddCaption(content, "Пароль комнаты");
-            _passwordInput = AddLineField(content, "RoomPassword", "необязательно", InputField.ContentType.Password);
+            AddCaption(content, GameText.Get("ui.lobby.password_caption"));
+            _passwordInput = AddLineField(content, "RoomPassword", GameText.Get("ui.common.optional"), InputField.ContentType.Password);
             UiFactory.SizeMenuAction(_passwordInput.GetComponent<RectTransform>(), row);
 
             _status = UiFactory.CreateLabel(content, "Status", string.Empty, 22, TextAnchor.MiddleCenter);
@@ -251,10 +236,10 @@ namespace Yahtzee.UI
             _status.color = UIThemeConfig.TextMuted;
             UiFactory.SizeMenuRow(_status.rectTransform, 56f);
 
-            _createButton = UiFactory.AddMenuAction(content, "Создать комнату", true);
+            _createButton = UiFactory.AddMenuAction(content, GameText.Get("ui.lobby.create_room"), true);
             _createButton.onClick.AddListener(CreateLobby);
 
-            var back = UiFactory.AddMenuAction(content, "К списку комнат", false);
+            var back = UiFactory.AddMenuAction(content, GameText.Get("ui.lobby.back_to_list"), false);
             back.onClick.AddListener(ReturnToList);
 
             UiFactory.FinalizeMenuForm(scroll);

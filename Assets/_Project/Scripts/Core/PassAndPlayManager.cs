@@ -1,4 +1,5 @@
 using System.Text;
+using Yahtzee.Localization;
 using Yahtzee.Models;
 
 namespace Yahtzee.Core
@@ -21,7 +22,7 @@ namespace Yahtzee.Core
             for (var index = 0; index < playerCount; index++)
             {
                 Sheets[index] = new Scorecard();
-                _names[index] = "Игрок " + (index + 1);
+                _names[index] = GameText.Format("ui.common.player_n", index + 1);
             }
 
             CurrentIndex = 0;
@@ -56,7 +57,7 @@ namespace Yahtzee.Core
         public string NameOf(int index)
         {
             if (index < 0 || index >= PlayerCount)
-                return "Игрок";
+                return GameText.Get("ui.gameplay.player_default");
 
             return _names[index];
         }

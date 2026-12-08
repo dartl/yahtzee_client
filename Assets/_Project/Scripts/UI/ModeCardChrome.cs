@@ -1,0 +1,80 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Yahtzee.UI
+{
+    /// <summary>
+    /// Visual chrome for Online/Offline mode cards (Figma 75:102 / 75:118).
+    /// Owns face / depth colors and wires <see cref="UiButtonPressMotion"/> for press feel.
+    /// </summary>
+    public static class ModeCardChrome
+    {
+        public static readonly Color PrimaryFace = ModeHubFactory.Accent;
+        public static readonly Color PrimaryDepth = ModeHubFactory.AccentDepth;
+        public static readonly Color SecondaryFace = Color.white;
+        public static readonly Color SecondaryDepth = ModeHubFactory.CardDepth;
+
+        public const float PressSinkPx = ModeHubFactory.DepthPx;
+        public const float HoverBrighten = 1.03f;
+        public const float HoverScale = 1.01f;
+
+        /// <summary>Primary blue mode card — face tint + press motion.</summary>
+        public static void ApplyPrimary(Button button)
+        {
+            ApplyFaceColor(button, PrimaryFace);
+            BindPressMotion(button, PrimaryFace);
+        }
+
+        /// <summary>Secondary white mode card — face tint + press motion.</summary>
+        public static void ApplySecondary(Button button)
+        {
+            ApplyFaceColor(button, SecondaryFace);
+            BindPressMotion(button, SecondaryFace);
+        }
+
+        /// <summary>White surface controls (tutorial chip, leaders row).</summary>
+        public static void ApplyWhiteSurface(Button button)
+        {
+            ApplyFaceColor(button, SecondaryFace);
+            BindPressMotion(button, SecondaryFace);
+        }
+
+        /// <summary>
+        /// Outline Back — accent Border only. Face matches page cream so the fill
+        /// reads as transparent (Figma has no white fill on 75:162).
+        /// </summary>
+        public static void ApplyBackOutline(Button button, Color pageBg)
+        {
+            ApplyFaceColor(button, pageBg);
+            BindPressMotion(button, pageBg);
+        }
+
+        /// <summary>Prefab/default: Online page cream.</summary>
+        public static void ApplyBackOutline(Button button)
+        {
+            ApplyBackOutline(button, ModeHubFactory.PageBgOnline);
+        }
+
+        public static void BindPressMotion(Button button, Color restFaceColor)
+        {
+            if (button == null)
+                return;
+
+            UiButtonPressMotion.Ensure(button);
+            var motion = button.GetComponent<UiButtonPressMotion>();
+            if (motion != null)
+                motion.BindRestFace(restFaceColor, PressSinkPx, HoverBrighten, HoverScale);
+        }
+
+        private static void ApplyFaceColor(Button button, Color faceColor)
+        {
+            if (button == null)
+                return;
+
+            var face = button.transform.Find("Face");
+            var image = face != null ? face.GetComponent<Image>() : null;
+            if (image != null)
+                image.color = faceColor;
+        }
+    }
+}

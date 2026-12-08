@@ -11,7 +11,8 @@ namespace Yahtzee.Core
     public sealed class UIThemeConfig : ScriptableObject
     {
         public const string ClassicCleanResource = "Themes/ClassicCleanUI";
-        public const string InterFontResource = "fonts/Inter-VariableFont_opsz,wght SDF";
+        /// <summary>Primary UI face (Nunito). Font Weights on this SDF drive Light…ExtraBold.</summary>
+        public const string PrimaryFontResource = "fonts/Nunito/Nunito-Regular SDF";
 
         [Header("Identity")]
         public string themeId = "classic-clean";
@@ -73,7 +74,7 @@ namespace Yahtzee.Core
         public Color NeonDim => borderSubtle;
 
         private static UIThemeConfig _active;
-        private static TMP_FontAsset _inter;
+        private static TMP_FontAsset _primaryFont;
         private static bool _resourcesResolved;
 
         public static UIThemeConfig Active
@@ -104,7 +105,10 @@ namespace Yahtzee.Core
             _resourcesResolved = true;
             var loaded = Resources.Load<UIThemeConfig>(ClassicCleanResource);
             if (loaded != null)
+            {
                 _active = loaded;
+                _active.ApplyClassicCleanDefaults();
+            }
             else if (_active == null)
             {
                 _active = CreateInstance<UIThemeConfig>();
@@ -123,6 +127,12 @@ namespace Yahtzee.Core
         }
 
         public static Color Backdrop => Active.backdrop;
+        /// <summary>
+        /// Figma Page 2 rendered page surround #F5F3EF (frame export reads white,
+        /// but canvas pixels — gap under chips, side margins — are this warm paper).
+        /// Near Scorecard #F4F2EE so the Header→sheet gap does not flash as a white stripe.
+        /// </summary>
+        public static Color GameplayBackdrop => HexStatic(0xF5F3EF);
         public static Color PanelBg => Active.panelBg;
         public static Color PanelBgSolid => Active.panelBgSolid;
         public static Color CardBg => Active.cardBg;
@@ -159,69 +169,80 @@ namespace Yahtzee.Core
         public static Color DicePip => Active.dicePip;
         public static Color DicePipAce => Active.dicePipAce;
 
-        public static TMP_FontAsset InterFont
+        /// <summary>Nunito Regular SDF (with weight table + Noto fallbacks).</summary>
+        public static TMP_FontAsset PrimaryFont
         {
             get
             {
-                if (_inter != null)
-                    return _inter;
+                if (_primaryFont != null)
+                    return _primaryFont;
                 if (!_resourcesResolved)
-                    return null;
-                _inter = Resources.Load<TMP_FontAsset>(InterFontResource);
-                return _inter;
+                    ResolveFromResources();
+                _primaryFont = Resources.Load<TMP_FontAsset>(PrimaryFontResource);
+                return _primaryFont;
             }
         }
 
         public static void ApplyFont(TextMeshProUGUI label)
         {
-            if (label == null || InterFont == null)
+            if (label == null || PrimaryFont == null)
                 return;
-            label.font = InterFont;
+            label.font = PrimaryFont;
+            label.isRightToLeftText = Localization.GameLocale.IsRightToLeft;
+        }
+
+        public static void InvalidateFontCache()
+        {
+            _primaryFont = null;
         }
 
         public void ApplyClassicCleanDefaults()
         {
-            themeId = "classic-clean";
-            themeName = "Classic Clean";
-            backdrop = Hex(0xE2E8F0);
-            panelBg = new Color(1f, 1f, 1f, 0.98f);
-            panelBgSolid = Color.white;
-            cardBg = Color.white;
-            borderSubtle = Hex(0x94A3B8);
-            borderStrong = Hex(0x1E293B);
-            textPrimary = Hex(0x0F172A);
-            textMuted = Hex(0x64748B);
-            textAccent = Hex(0x2563EB);
+            // Page 1 menu #F6F4EE; Page 2 game paper #F5F3EF (see GameplayBackdrop).
+            themeId = "tactile-minimalism";
+            themeName = "Tactile Minimalism";
+            backdrop = Hex(0xF6F4EE);                                // Figma «Yadzy — Tactile minimalism»
+            panelBg = new Color(0.992f, 0.992f, 0.980f, 0.98f);      // #FDFDFA
+            panelBgSolid = Hex(0xF4F2EE);                            // scorecard panel (Figma Background+Shadow)
+            cardBg = Hex(0xFBF9F7);                                  // idle score cell
+            borderSubtle = Hex(0xE2E0D9);
+            borderStrong = Hex(0x1F2420);
+            textPrimary = Hex(0x1F2420);
+            textMuted = Hex(0x6B7280);                               // category captions
+            textAccent = Hex(0x3557F2);
             textOnAccent = Color.white;
-            buttonAccent = Hex(0x2563EB);
-            buttonAccentDepth = Hex(0x1D4ED8);
-            buttonFill = Color.white;
-            buttonAccentGlow = new Color(0.145f, 0.388f, 0.922f, 0.18f);
+            buttonAccent = Hex(0x3557F2);
+            buttonAccentDepth = Hex(0x2744C9);
+            buttonFill = Hex(0xFDFDFA);
+            buttonAccentGlow = new Color(0.208f, 0.341f, 0.949f, 0.18f);
             buttonDepthPx = 5f;
-            buttonSecondaryFace = Color.white;
-            buttonSecondaryBorder = Hex(0x94A3B8);
-            buttonSecondaryText = Hex(0x0F172A);
+            buttonSecondaryFace = Hex(0xFDFDFA);
+            buttonSecondaryBorder = Hex(0xE2E0D9);
+            buttonSecondaryText = Hex(0x1F2420);
             buttonDangerFace = Hex(0xFEE2E2);
             buttonDangerBorder = Hex(0xDC2626);
             buttonDangerText = Hex(0xDC2626);
-            rowA = Color.white;
-            rowB = Hex(0xF8FAFC);
-            rowHint = Hex(0xDBEAFE);
-            rowHintBorder = Hex(0x2563EB);
-            rowCommitted = new Color(0.941f, 0.953f, 0.965f, 0.95f);
-            rowSelected = Hex(0xD1E4FF);
-            scoreCommitted = Hex(0x0F172A);
-            scoreHint = Hex(0x2563EB);
-            sectionHeaderBg = Hex(0x1E293B);
+            // Score cells: idle #FBF9F7, hint #FDEBD9/#F0A56A, committed #C9CCF6
+            rowA = Hex(0xFBF9F7);
+            rowB = Hex(0xFBF9F7);
+            rowHint = Hex(0xFDEBD9);
+            rowHintBorder = Hex(0xF0A56A);
+            rowCommitted = Hex(0xC9CCF6);
+            rowSelected = Hex(0xFDEBD9);
+            scoreCommitted = Hex(0x3A4BC4);
+            scoreHint = Hex(0xB5621E);
+            sectionHeaderBg = Hex(0x1F2420);
             sectionHeaderText = Color.white;
-            sectionAltBg = Hex(0xE2E8F0);
-            sectionAltText = Hex(0x0F172A);
-            diceBody = Hex(0xFAFAFA);
-            dicePip = Hex(0x1E232A);
-            dicePipAce = new Color(0.86f, 0.22f, 0.22f, 1f);
+            sectionAltBg = Hex(0xE2E0D9);
+            sectionAltText = Hex(0x1F2420);
+            diceBody = Hex(0xFFFFFF);
+            dicePip = Hex(0x2D2D2D);
+            dicePipAce = Hex(0xF0A56A);
         }
 
-        private static Color Hex(int rgb)
+        private static Color Hex(int rgb) => HexStatic(rgb);
+
+        private static Color HexStatic(int rgb)
         {
             return new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1f);
         }

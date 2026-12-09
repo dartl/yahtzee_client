@@ -2,9 +2,7 @@ using System;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 using Yahtzee.Core;
 using Yahtzee.Localization;
 using Yahtzee.Network;
@@ -15,9 +13,7 @@ namespace Yahtzee.UI
     {
         public override ScreenType Type => ScreenType.Matchmaking;
 
-        [SerializeField] private TextMeshProUGUI timerText;
-        [SerializeField] private TextMeshProUGUI estimatedTimeText;
-        [SerializeField] private Button cancelSearchButton;
+        [SerializeField] private MatchmakingSearchView searchView;
 
         private CancellationTokenSource _loops;
         private int _elapsedSeconds;
@@ -28,26 +24,30 @@ namespace Yahtzee.UI
         private bool _wired;
         private int _queueMode;
         private bool _patienceShown;
-        private GameObject _patiencePanel;
-        private Button _continueWaitButton;
-        private Button _leaveMenuButton;
-        private TextMeshProUGUI _titleText;
-        private TextMeshProUGUI _queueCountText;
 
         private void Awake()
         {
             UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
-            EnsureWidgets();
+            EnsureSearchView();
         }
 
         public void Prepare(bool ranked)
         {
             _queueMode = ranked ? 1 : 0;
+            EnsureSearchView()?.SetQueueMode(_queueMode);
         }
 
         public void PrepareTournament()
         {
             _queueMode = 2;
+            EnsureSearchView()?.SetQueueMode(_queueMode);
+        }
+
+        /// <summary>Build queue UI while still in Online hub — no network search.</summary>
+        public void Prewarm()
+        {
+            UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
+            EnsureSearchView();
         }
 
         public override void Show()
@@ -55,46 +55,73 @@ namespace Yahtzee.UI
             UiFactory.EnsureScreenFillsCanvas((RectTransform)transform);
             UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
             base.Show();
-            StartQueueSearch();
+            // When MatchmakingScreen lives on the same GO it owns Show→StartQueueSearch.
+            if (GetComponent<MatchmakingScreen>() == null)
+                StartQueueSearch();
         }
 
-        public override void Hide()
+        public override void Hide(bool sanitizeRegistry = true)
         {
             StopSearch();
-            base.Hide();
+            base.Hide(sanitizeRegistry);
         }
 
         private void OnEnable()
         {
             NetworkManager.OnQuickMatchUpdated += HandleQuickMatchUpdated;
-            if (_wired || cancelSearchButton == null)
-                return;
-
-            cancelSearchButton.onClick.AddListener(OnCancelClicked);
-            if (_continueWaitButton != null)
-                _continueWaitButton.onClick.AddListener(HidePatiencePopup);
-            if (_leaveMenuButton != null)
-                _leaveMenuButton.onClick.AddListener(OnCancelClicked);
-            _wired = true;
+            EnsureSearchView();
+            WireButtons();
         }
 
         private void OnDisable()
         {
             NetworkManager.OnQuickMatchUpdated -= HandleQuickMatchUpdated;
-            if (!_wired || cancelSearchButton == null)
-                return;
-
-            cancelSearchButton.onClick.RemoveListener(OnCancelClicked);
-            if (_continueWaitButton != null)
-                _continueWaitButton.onClick.RemoveListener(HidePatiencePopup);
-            if (_leaveMenuButton != null)
-                _leaveMenuButton.onClick.RemoveListener(OnCancelClicked);
-            _wired = false;
+            UnwireButtons();
         }
 
         private void OnDestroy()
         {
             StopLoops();
+        }
+
+        private void WireButtons()
+        {
+            if (searchView == null)
+                searchView = MatchmakingSearchViewBuilder.Ensure(transform);
+            if (searchView == null)
+                return;
+
+            Bind(searchView.BackButton, OnCancelClicked);
+            Bind(searchView.ContinueButton, OnContinueSearchClicked);
+            _wired = searchView.BackButton != null;
+        }
+
+        private void UnwireButtons()
+        {
+            if (searchView != null)
+            {
+                Unbind(searchView.BackButton, OnCancelClicked);
+                Unbind(searchView.ContinueButton, OnContinueSearchClicked);
+            }
+
+            _wired = false;
+        }
+
+        private static void Bind(UnityEngine.UI.Button button, UnityEngine.Events.UnityAction action)
+        {
+            if (button == null || action == null)
+                return;
+
+            button.onClick.RemoveListener(action);
+            button.onClick.AddListener(action);
+        }
+
+        private static void Unbind(UnityEngine.UI.Button button, UnityEngine.Events.UnityAction action)
+        {
+            if (button == null || action == null)
+                return;
+
+            button.onClick.RemoveListener(action);
         }
 
         public async void StartQueueSearch()
@@ -105,29 +132,19 @@ namespace Yahtzee.UI
             _accepting = true;
             _elapsedSeconds = 0;
             _patienceShown = false;
-            HidePatiencePopup();
-            EnsureWidgets();
-            if (_titleText == null)
+
+            var view = EnsureSearchView();
+            if (view != null)
             {
-                var title = transform.Find("Title");
-                if (title != null)
-                    _titleText = title.GetComponent<TextMeshProUGUI>();
+                view.SetQueueMode(_queueMode);
+                view.SetState(MatchmakingSearchView.ViewState.Searching);
+                view.SetQueueCount(1);
+                WriteTimer();
+                WriteEstimate(null);
             }
 
-            if (_titleText != null)
-            {
-                if (_queueMode == 1)
-                    _titleText.text = GameText.Get("ui.matchmaking.title_ranked");
-                else if (_queueMode == 2)
-                    _titleText.text = GameText.Get("ui.matchmaking.title_tournament");
-                else
-                    _titleText.text = GameText.Get("ui.matchmaking.title_quick");
-            }
-            WriteTimer();
-            WriteEstimate(null);
-            WriteQueueCount(null);
-            if (cancelSearchButton != null)
-                cancelSearchButton.interactable = true;
+            if (view != null && view.BackButton != null)
+                view.BackButton.interactable = true;
 
             if (NetworkManager.Instance == null)
             {
@@ -202,7 +219,7 @@ namespace Yahtzee.UI
                 _elapsedSeconds++;
                 WriteTimer();
                 if (_elapsedSeconds == 30)
-                    ShowPatiencePopup();
+                    ShowEmptyState();
             }
         }
 
@@ -276,17 +293,21 @@ namespace Yahtzee.UI
             _accepting = false;
             _session++;
             StopLoops();
-            HidePatiencePopup();
-            if (cancelSearchButton != null)
-                cancelSearchButton.interactable = false;
-            if (estimatedTimeText != null)
-                estimatedTimeText.text = GameText.Get("ui.matchmaking.searching");
+
+            var view = EnsureSearchView();
+            if (view != null)
+            {
+                if (view.BackButton != null)
+                    view.BackButton.interactable = false;
+                if (view.ContinueButton != null)
+                    view.ContinueButton.interactable = false;
+                view.SetEstimate(GameText.Get("ui.matchmaking.searching"));
+            }
 
             var matchKey = matchId.ToString(CultureInfo.InvariantCulture);
             try
             {
                 await NetworkManager.Instance.ConnectToMatchWebSocket(matchKey);
-                // Snapshot turn timer before Gameplay opens (MatchStarted may already have fired).
                 await NetworkManager.Instance.SendReconnectRequest(matchKey);
                 if (this == null)
                     return;
@@ -307,10 +328,14 @@ namespace Yahtzee.UI
                 if (this == null || !isActiveAndEnabled)
                     return;
 
-                if (estimatedTimeText != null)
-                    estimatedTimeText.text = GameText.FromException(exception);
-                if (cancelSearchButton != null)
-                    cancelSearchButton.interactable = true;
+                if (view != null)
+                {
+                    view.SetEstimate(GameText.FromException(exception));
+                    if (view.BackButton != null)
+                        view.BackButton.interactable = true;
+                    if (view.ContinueButton != null)
+                        view.ContinueButton.interactable = true;
+                }
 
                 var session = _session;
                 _ = RetryEnter(matchId, session);
@@ -342,8 +367,10 @@ namespace Yahtzee.UI
             var session = ++_session;
             _accepting = false;
             StopLoops();
-            if (cancelSearchButton != null)
-                cancelSearchButton.interactable = false;
+
+            var view = EnsureSearchView();
+            if (view != null && view.BackButton != null)
+                view.BackButton.interactable = false;
 
             while (_pollInFlight && session == _session)
                 await Task.Yield();
@@ -366,11 +393,25 @@ namespace Yahtzee.UI
                 Debug.LogWarning("Yahtzee leave queue: " + exception.Message);
             }
 
-            if (cancelSearchButton != null)
-                cancelSearchButton.interactable = true;
+            if (view != null && view.BackButton != null)
+                view.BackButton.interactable = true;
 
             if (session == _session && UIManager.Instance != null)
                 UIManager.Instance.SwitchToScreen(ScreenType.OnlineMenu);
+        }
+
+        private void OnContinueSearchClicked()
+        {
+            if (_enteringMatch)
+                return;
+
+            _patienceShown = false;
+            var view = EnsureSearchView();
+            if (view == null)
+                return;
+
+            view.SetState(MatchmakingSearchView.ViewState.Searching);
+            view.SetQueueMode(_queueMode);
         }
 
         private void StopLoops()
@@ -395,175 +436,76 @@ namespace Yahtzee.UI
 
         private void WriteTimer()
         {
-            if (timerText == null)
+            var view = searchView != null ? searchView : EnsureSearchView();
+            if (view == null)
                 return;
 
             var minutes = _elapsedSeconds / 60;
             var seconds = _elapsedSeconds % 60;
-            timerText.text = minutes.ToString("00", CultureInfo.InvariantCulture)
+            view.SetTimer(
+                minutes.ToString("00", CultureInfo.InvariantCulture)
                 + ":"
-                + seconds.ToString("00", CultureInfo.InvariantCulture);
+                + seconds.ToString("00", CultureInfo.InvariantCulture));
         }
 
         private void WriteEstimate(MatchmakingResponse response)
         {
-            if (estimatedTimeText == null)
+            var view = searchView != null ? searchView : EnsureSearchView();
+            if (view == null)
                 return;
 
             if (response == null || !response.EstimatedWaitTime.HasValue)
             {
-                estimatedTimeText.text = GameText.Get("ui.matchmaking.eta_unknown");
+                view.SetEstimate(GameText.Get("ui.matchmaking.eta_unknown"));
                 return;
             }
 
-            estimatedTimeText.text = GameText.Format(
+            view.SetEstimate(GameText.Format(
                 "ui.matchmaking.eta_seconds",
-                response.EstimatedWaitTime.Value.ToString(CultureInfo.InvariantCulture));
+                response.EstimatedWaitTime.Value.ToString(CultureInfo.InvariantCulture)));
         }
 
         private void WriteQueueCount(MatchmakingResponse response)
         {
-            EnsureQueueCountLabel();
-            if (_queueCountText == null)
+            var view = searchView != null ? searchView : EnsureSearchView();
+            if (view == null)
                 return;
 
             if (response != null && string.Equals(response.Status, "matched", StringComparison.OrdinalIgnoreCase))
             {
-                _queueCountText.text = string.Empty;
+                view.SetQueueCount(0);
                 return;
             }
 
             var count = response != null && response.QueueCount.HasValue
-                ? Mathf.Max(1, response.QueueCount.Value)
+                ? Mathf.Max(0, response.QueueCount.Value)
                 : 1;
-            _queueCountText.text = GameText.Format(
-                "ui.matchmaking.queue_approx",
-                count.ToString(CultureInfo.InvariantCulture));
+            view.SetQueueCount(count);
         }
 
-        private void EnsureWidgets()
-        {
-            if (timerText == null)
-            {
-                _titleText = UiFactory.CreateAutoLabel(transform, "Title", GameText.Get("ui.matchmaking.title_quick"), TextAlignmentOptions.Center);
-                UiFactory.Place(_titleText.rectTransform, 0.12f, 0.72f, 0.88f, 0.88f);
-
-                timerText = UiFactory.CreateAutoLabel(transform, "Timer", "00:00", TextAlignmentOptions.Center);
-                UiFactory.Place(timerText.rectTransform, 0.2f, 0.52f, 0.8f, 0.68f);
-            }
-
-            if (estimatedTimeText == null)
-            {
-                estimatedTimeText = UiFactory.CreateAutoLabel(
-                    transform,
-                    "Estimate",
-                    GameText.Get("ui.matchmaking.eta_unknown"),
-                    TextAlignmentOptions.Center);
-                UiFactory.Place(estimatedTimeText.rectTransform, 0.08f, 0.34f, 0.92f, 0.48f);
-            }
-
-            EnsureQueueCountLabel();
-
-            if (cancelSearchButton == null)
-            {
-                cancelSearchButton = UiFactory.CreateButton(transform, GameText.Get("ui.common.cancel"));
-                UiFactory.Place(cancelSearchButton.GetComponent<RectTransform>(), 0.28f, 0.08f, 0.72f, 0.2f);
-                if (isActiveAndEnabled && !_wired)
-                {
-                    cancelSearchButton.onClick.AddListener(OnCancelClicked);
-                    _wired = true;
-                }
-            }
-
-            EnsurePatiencePopup();
-        }
-
-        private void EnsureQueueCountLabel()
-        {
-            if (_queueCountText != null)
-                return;
-
-            var existing = transform.Find("QueueCount");
-            if (existing != null)
-                _queueCountText = existing.GetComponent<TextMeshProUGUI>();
-
-            if (_queueCountText == null)
-            {
-                _queueCountText = UiFactory.CreateAutoLabel(
-                    transform,
-                    "QueueCount",
-                    GameText.Format("ui.matchmaking.queue_approx", "1"),
-                    TextAlignmentOptions.TopRight);
-            }
-
-            _queueCountText.fontSizeMax = 20f;
-            _queueCountText.fontSizeMin = 12f;
-            _queueCountText.enableWordWrapping = true;
-            _queueCountText.overflowMode = TextOverflowModes.Ellipsis;
-            _queueCountText.color = new Color(0.35f, 0.4f, 0.48f, 1f);
-            UiFactory.Place(_queueCountText.rectTransform, 0.52f, 0.88f, 0.97f, 0.97f);
-            _queueCountText.transform.SetAsLastSibling();
-        }
-
-        private void EnsurePatiencePopup()
-        {
-            if (_patiencePanel != null)
-                return;
-
-            _patiencePanel = new GameObject("PatiencePopup", typeof(RectTransform), typeof(Image));
-            _patiencePanel.layer = gameObject.layer;
-            _patiencePanel.transform.SetParent(transform, false);
-            _patiencePanel.transform.SetAsLastSibling();
-            var image = _patiencePanel.GetComponent<Image>();
-            image.color = UIThemeConfig.PanelBgSolid;
-            image.raycastTarget = true;
-            var rect = _patiencePanel.GetComponent<RectTransform>();
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-
-            var message = UiFactory.CreateAutoLabel(
-                _patiencePanel.transform,
-                "Message",
-                GameText.Get("ui.matchmaking.patience_body"),
-                TextAlignmentOptions.Center);
-            message.enableWordWrapping = true;
-            message.overflowMode = TextOverflowModes.Overflow;
-            UiFactory.Place(message.rectTransform, 0.08f, 0.48f, 0.92f, 0.82f);
-
-            _continueWaitButton = UiFactory.CreatePrimaryButton(_patiencePanel.transform, GameText.Get("ui.matchmaking.continue_wait"));
-            UiFactory.Place(_continueWaitButton.GetComponent<RectTransform>(), 0.18f, 0.28f, 0.82f, 0.4f);
-            _leaveMenuButton = UiFactory.CreateButton(_patiencePanel.transform, GameText.Get("ui.common.back"));
-            UiFactory.Place(_leaveMenuButton.GetComponent<RectTransform>(), 0.18f, 0.12f, 0.82f, 0.24f);
-
-            if (isActiveAndEnabled && _wired)
-            {
-                _continueWaitButton.onClick.AddListener(HidePatiencePopup);
-                _leaveMenuButton.onClick.AddListener(OnCancelClicked);
-            }
-
-            _patiencePanel.SetActive(false);
-        }
-
-        private void ShowPatiencePopup()
+        private void ShowEmptyState()
         {
             if (_patienceShown || _enteringMatch)
                 return;
 
-            EnsurePatiencePopup();
             _patienceShown = true;
-            if (_patiencePanel != null)
-            {
-                _patiencePanel.transform.SetAsLastSibling();
-                _patiencePanel.SetActive(true);
-            }
+            var view = EnsureSearchView();
+            if (view == null)
+                return;
+
+            view.SetState(MatchmakingSearchView.ViewState.Empty);
         }
 
-        private void HidePatiencePopup()
+        private MatchmakingSearchView EnsureSearchView()
         {
-            if (_patiencePanel != null)
-                _patiencePanel.SetActive(false);
+            // Always go through Ensure — it collapses duplicate MatchmakingSearch roots
+            // (two timers / overlapping chrome) down to a single view.
+            searchView = MatchmakingSearchViewBuilder.Ensure(transform);
+
+            if (isActiveAndEnabled && !_wired && searchView != null)
+                WireButtons();
+
+            return searchView;
         }
     }
 }

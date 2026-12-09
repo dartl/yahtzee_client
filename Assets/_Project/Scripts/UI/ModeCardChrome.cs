@@ -13,8 +13,11 @@ namespace Yahtzee.UI
         public static readonly Color PrimaryDepth = ModeHubFactory.AccentDepth;
         public static readonly Color SecondaryFace = Color.white;
         public static readonly Color SecondaryDepth = ModeHubFactory.CardDepth;
+        public static readonly Color NeutralFace = ModeHubFactory.NeutralFace;
+        public static readonly Color NeutralDepth = ModeHubFactory.NeutralDepth;
 
         public const float PressSinkPx = ModeHubFactory.DepthPx;
+        public const float NeutralPressSinkPx = ModeHubFactory.NeutralDepthPx;
         public const float HoverBrighten = 1.03f;
         public const float HoverScale = 1.01f;
 
@@ -39,6 +42,13 @@ namespace Yahtzee.UI
             BindPressMotion(button, SecondaryFace);
         }
 
+        /// <summary>Neutral option pill (Pass &amp; Play player count) — cream face + 5px ledge.</summary>
+        public static void ApplyNeutral(Button button)
+        {
+            ApplyFaceColor(button, NeutralFace);
+            BindPressMotion(button, NeutralFace, NeutralPressSinkPx);
+        }
+
         /// <summary>
         /// Outline Back — accent Border only. Face matches page cream so the fill
         /// reads as transparent (Figma has no white fill on 75:162).
@@ -57,13 +67,18 @@ namespace Yahtzee.UI
 
         public static void BindPressMotion(Button button, Color restFaceColor)
         {
+            BindPressMotion(button, restFaceColor, PressSinkPx);
+        }
+
+        public static void BindPressMotion(Button button, Color restFaceColor, float pressSinkPx)
+        {
             if (button == null)
                 return;
 
             UiButtonPressMotion.Ensure(button);
             var motion = button.GetComponent<UiButtonPressMotion>();
             if (motion != null)
-                motion.BindRestFace(restFaceColor, PressSinkPx, HoverBrighten, HoverScale);
+                motion.BindRestFace(restFaceColor, pressSinkPx, HoverBrighten, HoverScale);
         }
 
         private static void ApplyFaceColor(Button button, Color faceColor)

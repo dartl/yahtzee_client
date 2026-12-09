@@ -47,6 +47,18 @@ namespace Yahtzee.UI
             UiMotion.PopIn(transform);
         }
 
+        /// <summary>Build create-lobby form while in Online hub — no network create.</summary>
+        public void Prewarm()
+        {
+            if (_built)
+                return;
+
+            ApplyOpaqueMenuBackground((RectTransform)transform);
+            Rebuild();
+            _built = true;
+            _layoutLandscape = Screen.width > Screen.height;
+        }
+
         private static void ApplyOpaqueMenuBackground(RectTransform screen)
         {
             UiFactory.ApplyOpaqueMenuBackground(screen);

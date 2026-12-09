@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Yahtzee.UI
@@ -33,16 +34,48 @@ namespace Yahtzee.UI
         /// <summary>Square icon box inside leaders 40px badge.</summary>
         public const float LeadersIconBox = 20f;
 
+        private static readonly Dictionary<string, Sprite> Cache = new Dictionary<string, Sprite>();
+
+        private static readonly string[] HubPaths =
+        {
+            QuickPlay,
+            Ranked,
+            Tournament,
+            Lobby,
+            Bot,
+            PassAndPlay,
+            Wifi,
+            Bluetooth,
+            Tutorial,
+            Leaders
+        };
+
         public static Sprite Load(string resourcePath)
         {
             if (string.IsNullOrEmpty(resourcePath))
                 return null;
 
+            if (Cache.TryGetValue(resourcePath, out var cached) && cached != null)
+                return cached;
+
+            Sprite sprite = null;
             var sprites = Resources.LoadAll<Sprite>(resourcePath);
             if (sprites != null && sprites.Length > 0 && sprites[0] != null)
-                return sprites[0];
+                sprite = sprites[0];
+            if (sprite == null)
+                sprite = Resources.Load<Sprite>(resourcePath);
 
-            return Resources.Load<Sprite>(resourcePath);
+            if (sprite != null)
+                Cache[resourcePath] = sprite;
+
+            return sprite;
+        }
+
+        /// <summary>Warm icon Resources so first Mode Hub open does not hitch on LoadAll.</summary>
+        public static void PreloadHubSet()
+        {
+            for (var index = 0; index < HubPaths.Length; index++)
+                Load(HubPaths[index]);
         }
     }
 }

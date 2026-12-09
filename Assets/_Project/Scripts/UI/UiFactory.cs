@@ -338,7 +338,7 @@ namespace Yahtzee.UI
 		{
 			if ((UnityEngine.Object)(object)_menuRoundSprite == (UnityEngine.Object)null)
 			{
-				_menuRoundSprite = BuildSprite(128, 128, 34);
+				_menuRoundSprite = BuildSprite(160, 160, 48);
 			}
 			return _menuRoundSprite;
 		}
@@ -441,6 +441,30 @@ namespace Yahtzee.UI
 	public static void ClearMenuIconCache()
 	{
 		FigmaIconSprites.Clear();
+	}
+
+	/// <summary>Warm Main Menu icon Resources so Show does not hitch on LoadAll.</summary>
+	public static void PreloadMenuIcons()
+	{
+		string[] keys = new string[12]
+		{
+			"wifi",
+			"people",
+			"settings",
+			"shop",
+			"custom",
+			"quit",
+			"arrow_dark",
+			"arrow_white",
+			"chest",
+			"trophy",
+			"plus",
+			"timer"
+		};
+		for (int i = 0; i < keys.Length; i++)
+		{
+			FigmaMenuIcon(keys[i]);
+		}
 	}
 
 	public static float FigmaTracking(float trackingPx, float fontSizePx)
@@ -690,25 +714,6 @@ namespace Yahtzee.UI
 
 	public static void EnsureScreenFillsCanvas(RectTransform screen)
 	{
-		//IL_0041: Unknown result type (might be due to invalid IL or missing references)
-		//IL_004c: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0061: Unknown result type (might be due to invalid IL or missing references)
-		//IL_006c: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0077: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0082: Unknown result type (might be due to invalid IL or missing references)
-		//IL_008d: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0098: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00a3: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00b3: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00b8: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00e8: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00fd: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0112: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0127: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0132: Unknown result type (might be due to invalid IL or missing references)
-		//IL_013d: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00c8: Unknown result type (might be due to invalid IL or missing references)
-		//IL_00cd: Unknown result type (might be due to invalid IL or missing references)
 		if ((UnityEngine.Object)(object)screen == (UnityEngine.Object)null)
 		{
 			return;
@@ -718,6 +723,11 @@ namespace Yahtzee.UI
 		{
 			((Transform)screen).SetParent(((Component)componentInParent).transform, false);
 		}
+
+		// Repair Overlay root before measuring the screen — Editor resize can leave the
+		// canvas taller than the Game view (Screen/safeArea 2280 vs pixelRect 1920).
+		RepairOverlayCanvas(componentInParent);
+
 		((Transform)screen).SetAsLastSibling();
             screen.anchorMin = Vector2.zero;
             screen.anchorMax = Vector2.one;
@@ -730,21 +740,54 @@ namespace Yahtzee.UI
 		((Transform)screen).localRotation = Quaternion.identity;
             Canvas.ForceUpdateCanvases();
 		Rect rect = screen.rect;
-		if (rect.width >= 480f)
-		{
-			rect = screen.rect;
-			if (rect.height >= 480f)
-			{
-                return;
-			}
-		}
-            screen.anchorMin = new Vector2(0.5f, 0.5f);
-            screen.anchorMax = new Vector2(0.5f, 0.5f);
-            screen.pivot = new Vector2(0.5f, 0.5f);
-            screen.sizeDelta = new Vector2(1600f, 900f);
-            screen.anchoredPosition = Vector2.zero;
-		((Transform)screen).localScale = Vector3.one;
+		// During editor Game-view / window drag, rect can briefly report tiny sizes.
+		// Never switch to a centered 1600×900 fallback while already stretch-filling —
+		// that left letterbox gutters that looked like a thick gray bar.
+		if (rect.width >= 8f && rect.height >= 8f)
+			return;
         }
+
+	/// <summary>
+	/// Syncs Screen Space Overlay canvas root to the active display / Screen size.
+	/// </summary>
+	public static void RepairOverlayCanvas(Canvas canvas)
+	{
+		if (canvas == null)
+			return;
+
+		var fit = canvas.GetComponent<SafeAreaFit>();
+		if (fit != null)
+		{
+			if (!fit.enabled)
+				fit.enabled = true;
+			fit.ForceApply();
+			return;
+		}
+
+		if (canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+			return;
+
+		var root = canvas.transform as RectTransform;
+		if (root == null || canvas.scaleFactor < 0.01f)
+			return;
+
+		var w = Mathf.Max(Screen.width, Display.main.renderingWidth);
+		var h = Mathf.Max(Screen.height, Display.main.renderingHeight);
+		var pixel = canvas.pixelRect;
+		if (pixel.width > w)
+			w = Mathf.RoundToInt(pixel.width);
+		if (pixel.height > h)
+			h = Mathf.RoundToInt(pixel.height);
+		if (w < 1 || h < 1)
+			return;
+
+		var size = new Vector2(w / canvas.scaleFactor, h / canvas.scaleFactor);
+		root.anchorMin = Vector2.zero;
+		root.anchorMax = Vector2.zero;
+		root.pivot = new Vector2(0.5f, 0.5f);
+		root.sizeDelta = size;
+		root.anchoredPosition = size * 0.5f;
+	}
 
         public static void PrepareScreen(RectTransform screen, bool dimBackground)
         {
@@ -1971,20 +2014,35 @@ namespace Yahtzee.UI
 
         public static void FitCanvas(Canvas canvas)
         {
-		//IL_004e: Unknown result type (might be due to invalid IL or missing references)
-		//IL_003d: Unknown result type (might be due to invalid IL or missing references)
-		if (!((UnityEngine.Object)(object)canvas == (UnityEngine.Object)null))
+		if ((UnityEngine.Object)(object)canvas == (UnityEngine.Object)null)
 		{
-			CanvasScaler component = ((Component)canvas).GetComponent<CanvasScaler>();
-			if (!((UnityEngine.Object)(object)component == (UnityEngine.Object)null))
-			{
-				bool flag = Screen.width > Screen.height;
-				component.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-				component.referenceResolution = (flag ? new Vector2(1920f, 1080f) : new Vector2(1080f, 2172f));
-				component.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-				component.matchWidthOrHeight = (flag ? 0.5f : 0f);
-			}
+			return;
 		}
+
+		CanvasScaler component = ((Component)canvas).GetComponent<CanvasScaler>();
+		if ((UnityEngine.Object)(object)component == (UnityEngine.Object)null)
+		{
+			RepairOverlayCanvas(canvas);
+			return;
+		}
+
+		bool landscape = Screen.width > Screen.height;
+		Vector2 targetRef = landscape ? new Vector2(1920f, 1080f) : new Vector2(1080f, 2172f);
+		float targetMatch = landscape ? 0.5f : 0f;
+		bool alreadyFitted = component.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize
+			&& component.screenMatchMode == CanvasScaler.ScreenMatchMode.MatchWidthOrHeight
+			&& component.referenceResolution == targetRef
+			&& Mathf.Abs(component.matchWidthOrHeight - targetMatch) < 0.001f;
+
+		if (!alreadyFitted)
+		{
+			component.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+			component.referenceResolution = targetRef;
+			component.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+			component.matchWidthOrHeight = targetMatch;
+		}
+
+		RepairOverlayCanvas(canvas);
         }
 
         public static Text CreateLabel(Transform parent, string name, string value, int fontSize, TextAnchor alignment)
@@ -2762,6 +2820,16 @@ namespace Yahtzee.UI
 		return null;
 	}
 
+	public static GameObject CreateTurnHandoffModal(Transform parent)
+	{
+		UiPrefabCatalog active = UiPrefabCatalog.Active;
+		if ((UnityEngine.Object)(object)active != (UnityEngine.Object)null && (UnityEngine.Object)(object)active.turnHandoffModal != (UnityEngine.Object)null)
+		{
+			return InstantiateControl(active.turnHandoffModal, parent, "TurnHandoff");
+		}
+		return null;
+	}
+
 	public static GameObject CreatePlayerChip(Transform parent, string name = "PlayerChip")
 	{
 		UiPrefabCatalog active = UiPrefabCatalog.Active;
@@ -2786,6 +2854,12 @@ namespace Yahtzee.UI
         {
 		StyleButton(button, ButtonRole.Primary, pill: true);
         }
+
+	/// <summary>Same capsule rounding as primary CTAs, with secondary (cream) face colors.</summary>
+	public static void StyleSecondaryPill(Button button)
+	{
+		StyleButton(button, ButtonRole.Secondary, pill: true);
+	}
 
         public static void StyleDestructive(Button button)
         {
@@ -3298,7 +3372,8 @@ namespace Yahtzee.UI
 			UiRoundedImage component2 = ((Component)component).GetComponent<UiRoundedImage>();
 			if ((UnityEngine.Object)(object)component2 != (UnityEngine.Object)null)
 			{
-				component2.Apply(force: true);
+				// Reuse cached atlas when radius/size unchanged — avoid CreateRoundedSprite on every Show.
+				component2.Apply(force: false);
 			}
 			else
 			{
@@ -3375,7 +3450,7 @@ namespace Yahtzee.UI
 		UiRoundedImage component2 = ((Component)component).GetComponent<UiRoundedImage>();
 		if ((UnityEngine.Object)(object)component2 != (UnityEngine.Object)null)
 		{
-			component2.Apply(force: true);
+			component2.Apply(force: false);
 		}
 		else
 		{

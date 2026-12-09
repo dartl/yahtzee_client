@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using Yahtzee.Audio;
 using Yahtzee.Core;
+using Yahtzee.Feedback;
 using Yahtzee.Localization;
 using Yahtzee.Network;
 
@@ -11,6 +14,23 @@ namespace Yahtzee.UI
     public sealed class LocalNetworkScreen : UIScreen
     {
         public override ScreenType Type => ScreenType.LocalNetwork;
+
+        private static readonly Color TitleBlue = Hex(0x3B59FF);
+        private static readonly Color JoinFace = Hex(0x3457F0);
+        private static readonly Color JoinDepth = Hex(0x2A44C4);
+        private static readonly Color CardFace = Hex(0xFDFDF9);
+        private static readonly Color CardBorder = Hex(0xEBE8E0);
+        private static readonly Color CardDepth = Hex(0xE4E0D6);
+        private static readonly Color PlayerCardFace = Color.white;
+        private static readonly Color PlayerCardShadow = new Color(0f, 0f, 0f, 0.08f);
+        private static readonly Color InputFace = Hex(0xFAF9F6);
+        private static readonly Color IpPill = Hex(0xF0EDE4);
+        private static readonly Color TextDark = Hex(0x1A1A1A);
+        private static readonly Color TextMuted = Hex(0x7D7D7D);
+        private static readonly Color HostBadgeBg = Hex(0xE8ECFF);
+        private static readonly Color KickFace = Hex(0xFEF2F2);
+        private static readonly Color KickBorder = Hex(0xFEE2E2);
+        private static readonly Color KickText = Hex(0xEF4444);
 
         [SerializeField] private Button startHostButton;
         [SerializeField] private TMP_InputField ipInputField;
@@ -26,7 +46,21 @@ namespace Yahtzee.UI
         private bool _wired;
         private bool _bluetoothMode;
         private bool _openBluetooth;
+        private bool _scanning;
+        private bool _scanMode;
+        private bool _joining;
+        private bool _joinFromIp;
         private Button _bluetoothModeButton;
+        private TextMeshProUGUI _titleText;
+        private TextMeshProUGUI _subtitleText;
+        private TextMeshProUGUI _scanStatusText;
+        private TextMeshProUGUI _ipLabelText;
+        private TextMeshProUGUI _ipPillText;
+        private GameObject _ipPill;
+        private TextMeshProUGUI _rosterTitle;
+        private Transform _rosterContainer;
+        private GameObject _playerRowPrefab;
+        private Transform _backWrap;
 
         public void Prepare(bool bluetooth)
         {
@@ -35,7 +69,7 @@ namespace Yahtzee.UI
 
         private void Awake()
         {
-            UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
+            ApplyPageBackground();
             EnsureWidgets();
             Wire();
         }
@@ -43,7 +77,8 @@ namespace Yahtzee.UI
         public override void Show()
         {
             UiFactory.EnsureScreenFillsCanvas((RectTransform)transform);
-            UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
+            ApplyPageBackground();
+            FeedbackOverlay.Ensure(transform);
             EnsureWidgets();
             Wire();
             if (!BluetoothNetworkManager.IsSupported)
@@ -53,34 +88,22 @@ namespace Yahtzee.UI
             _bluetoothMode = _openBluetooth;
             base.Show();
             ClearServerList();
+            _scanning = false;
+            _scanMode = false;
+            _joining = false;
+            _joinFromIp = false;
             ApplyTransportLabels();
-            WriteStatus(IdleHint());
-            RefreshStartButton();
+            RefreshModeUi();
         }
 
-        private string IdleHint()
-        {
-            if (_bluetoothMode)
-                return GameText.Get("ui.bluetooth.mode_hint");
-
-            return GameText.Get(LocalNetworkManager.IsSupported
-                ? "ui.local_network.hint_create_or_scan"
-                : "ui.local_network.web_unavailable");
-        }
-
-        private static string WaitingWithIp(LocalNetworkManager table)
-        {
-            return GameText.Format("ui.local_network.waiting_with_ip", table.LocalAddress);
-        }
-
-        public override void Hide()
+        public override void Hide(bool sanitizeRegistry = true)
         {
             if (LocalNetworkManager.HasInstance)
                 LocalNetworkManager.Instance.StopDiscovery();
             if (BluetoothNetworkManager.HasInstance && !BluetoothNetworkManager.Instance.InMatch)
                 BluetoothNetworkManager.Instance.StopDiscovery();
 
-            base.Hide();
+            base.Hide(sanitizeRegistry);
         }
 
         private void OnEnable()
@@ -153,8 +176,7 @@ namespace Yahtzee.UI
             }
 
             ApplyTransportLabels();
-            WriteStatus(IdleHint());
-            RefreshStartButton();
+            RefreshModeUi();
         }
 
         private void OnStartHost()
@@ -165,45 +187,74 @@ namespace Yahtzee.UI
                 if (LocalNetworkManager.HasInstance)
                     LocalNetworkManager.Instance.StopSession();
                 ClearServerList();
-                WriteStatus(GameText.Get("ui.bluetooth.opening"));
                 BluetoothNetworkManager.Instance.StartBluetoothHost();
                 return;
             }
 
-            if (!LocalNetworkManager.IsSupported)
+            if (_scanMode || !LocalNetworkManager.IsSupported)
             {
-                WriteStatus(GameText.Get("ui.local_network.web_unavailable"));
+                if (!LocalNetworkManager.IsSupported)
+                    PlayerFeedback.Toast(GameText.Get("ui.local_network.web_unavailable"), ToastKind.Warning);
                 return;
             }
 
             PassAndPlayManager.Close();
+            if (LocalNetworkManager.HasInstance)
+                LocalNetworkManager.Instance.StopDiscovery();
             ClearServerList();
-            WriteStatus(GameText.Get("ui.local_network.opening_room"));
+            _scanning = false;
+            _scanMode = false;
+            _joining = false;
+            _joinFromIp = false;
             var table = LocalNetworkManager.Instance;
             table.StartLocalHost();
-            if (!table.IsHost)
-                return;
-
-            WriteStatus(WaitingWithIp(table));
-            RefreshStartButton();
+            RefreshModeUi();
         }
 
         private void OnConnectManual()
         {
             if (!LocalNetworkManager.IsSupported)
             {
-                WriteStatus(GameText.Get("ui.local_network.web_unavailable"));
+                PlayerFeedback.Toast(GameText.Get("ui.local_network.web_unavailable"), ToastKind.Warning);
                 return;
             }
 
             var address = ipInputField != null ? ipInputField.text : string.Empty;
             if (string.IsNullOrWhiteSpace(address))
             {
-                WriteStatus(GameText.Get("ui.local_network.enter_ip"));
+                PlayerFeedback.Toast(GameText.Get("ui.local_network.enter_ip"), ToastKind.Error);
                 return;
             }
 
-            ConnectTo(address.Trim());
+            ConnectTo(address.Trim(), fromIp: true);
+        }
+
+        private static void StyleTitle(TextMeshProUGUI label, string text, float fontPx, float leadingPx, bool wrap)
+        {
+            if (label == null)
+                return;
+
+            UiFactory.StyleFigmaTmp(label, text, fontPx, ModeHubFactory.ExtraBold, TitleBlue, TextAlignmentOptions.Center, fontPx >= 36f ? -0.9f : -0.6f);
+            label.enableWordWrapping = wrap;
+            label.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+            label.overflowMode = TextOverflowModes.Overflow;
+            // TMP lineSpacing is % of font size; match Figma leading (36→45 / 28→36).
+            var target = leadingPx / Mathf.Max(0.01f, fontPx);
+            label.lineSpacing = (target - 1.15f) * 100f;
+        }
+
+        private static void StyleSubtitle(TextMeshProUGUI label, string text)
+        {
+            if (label == null)
+                return;
+
+            UiFactory.StyleFigmaTmp(label, text, 17f, FontWeight.Medium, TextDark, TextAlignmentOptions.Center, 0.0166f);
+            var c = label.color;
+            c.a = 0.8f;
+            label.color = c;
+            label.enableWordWrapping = true;
+            label.textWrappingMode = TextWrappingModes.Normal;
+            label.lineSpacing = ((25.5f / 17f) - 1.15f) * 100f;
         }
 
         private void OnScan()
@@ -211,24 +262,41 @@ namespace Yahtzee.UI
             if (_bluetoothMode)
             {
                 ClearServerList();
-                WriteStatus(GameText.Get("ui.bluetooth.searching"));
                 BluetoothNetworkManager.Instance.DiscoverAndConnectBluetooth();
                 return;
             }
 
+            if (IsHostingWifi())
+                return;
+
             if (!LocalNetworkManager.IsSupported)
             {
-                WriteStatus(GameText.Get("ui.local_network.web_unavailable"));
+                PlayerFeedback.Toast(GameText.Get("ui.local_network.web_unavailable"), ToastKind.Warning);
                 return;
             }
 
             ClearServerList();
-            WriteStatus(GameText.Get("ui.local_network.scanning"));
+            _scanMode = true;
+            _scanning = true;
+            WriteScanStatus(GameText.Get("ui.local_network.scanning"));
+            RefreshModeUi();
             LocalNetworkManager.Instance.StartDiscovery();
         }
 
         private void OnBack()
         {
+            if (!_bluetoothMode && IsHostingWifi())
+            {
+                CloseHostRoom();
+                return;
+            }
+
+            if (!_bluetoothMode && _scanMode)
+            {
+                ExitScanMode();
+                return;
+            }
+
             if (LocalNetworkManager.HasInstance)
             {
                 var table = LocalNetworkManager.Instance;
@@ -247,6 +315,37 @@ namespace Yahtzee.UI
 
             if (UIManager.Instance != null)
                 UIManager.Instance.SwitchToScreen(ScreenType.OfflineMenu);
+        }
+
+        private void CloseHostRoom()
+        {
+            if (LocalNetworkManager.HasInstance)
+            {
+                var table = LocalNetworkManager.Instance;
+                table.StopDiscovery();
+                if (!table.InMatch)
+                    table.StopSession();
+            }
+
+            _scanning = false;
+            _scanMode = false;
+            _joining = false;
+            _joinFromIp = false;
+            ClearServerList();
+            RefreshModeUi();
+        }
+
+        private void ExitScanMode()
+        {
+            if (LocalNetworkManager.HasInstance)
+                LocalNetworkManager.Instance.StopDiscovery();
+
+            _scanning = false;
+            _scanMode = false;
+            _joining = false;
+            _joinFromIp = false;
+            ClearServerList();
+            RefreshModeUi();
         }
 
         private void ReleaseIdleTransport(bool bluetooth)
@@ -282,20 +381,80 @@ namespace Yahtzee.UI
             if (table.IsHost && !table.InMatch && !string.IsNullOrEmpty(table.LocalAddress) &&
                 kind == LocalNetworkStatusKind.RoomOpen)
             {
-                WriteStatus(WaitingWithIp(table));
-                RefreshStartButton();
+                _scanMode = false;
+                _scanning = false;
+                _joining = false;
+                _joinFromIp = false;
+                RefreshModeUi();
                 return;
             }
 
             if (!table.IsHost && !table.InMatch && kind == LocalNetworkStatusKind.InRoom)
             {
-                WriteStatus(GameText.Format("ui.local_network.waiting_host_start", status));
-                RefreshStartButton();
+                _scanMode = false;
+                _scanning = false;
+                _joining = false;
+                _joinFromIp = false;
+                RefreshModeUi();
                 return;
             }
 
-            WriteStatus(string.IsNullOrWhiteSpace(status) ? GameText.Get("ui.common.link_error") : status);
-            RefreshStartButton();
+            if (_scanMode)
+            {
+                var done = status == GameText.Get("ui.local_network.search_done")
+                           || status == GameText.Get("ui.local_network.none_found")
+                           || (!string.IsNullOrEmpty(status)
+                               && status.IndexOf(GameText.Get("ui.local_network.comm_error").Replace("{0}", string.Empty).Trim(), StringComparison.Ordinal) >= 0);
+                if (done)
+                {
+                    _scanning = false;
+                    if (status == GameText.Get("ui.local_network.none_found")
+                        || (!string.IsNullOrEmpty(status) && status.IndexOf(GameText.Get("ui.local_network.comm_error").Replace("{0}", string.Empty).Trim(), StringComparison.Ordinal) >= 0))
+                        PlayerFeedback.Toast(status, ToastKind.Warning);
+                    else
+                        WriteScanStatus(GameText.Get("ui.local_network.open_rooms_hint"));
+                }
+                else
+                {
+                    WriteScanStatus(string.IsNullOrWhiteSpace(status)
+                        ? GameText.Get("ui.local_network.scanning")
+                        : status);
+                }
+
+                RefreshModeUi();
+                return;
+            }
+
+            if (status == GameText.Get("ui.local_network.connected_wait_seat"))
+                return;
+
+            var message = string.IsNullOrWhiteSpace(status) ? GameText.Get("ui.common.link_error") : status;
+            if (_joinFromIp || (!_joining && IsIpJoinFeedback(message)))
+            {
+                _joining = false;
+                _joinFromIp = false;
+                PlayerFeedback.Toast(message, ToastKind.Error);
+                RefreshModeUi();
+                return;
+            }
+
+            if (_joining)
+            {
+                _joining = false;
+                PlayerFeedback.Toast(message, ToastKind.Error);
+            }
+
+            RefreshModeUi();
+        }
+
+        private static bool IsIpJoinFeedback(string message)
+        {
+            if (string.IsNullOrEmpty(message))
+                return false;
+
+            return message == GameText.Get("ui.local_network.enter_ip")
+                   || message == GameText.Get("ui.local_network.enter_host_addr")
+                   || message.StartsWith(GameText.Get("ui.local_network.no_conn_to").Split('{')[0], StringComparison.Ordinal);
         }
 
         private void OnPlayerJoined(LocalPlayerJoined joined)
@@ -304,12 +463,13 @@ namespace Yahtzee.UI
                 return;
 
             var table = LocalNetworkManager.Instance;
-            RefreshStartButton();
-            if (!table.IsHost || table.InMatch)
+            if (table.InMatch)
                 return;
 
-            WriteStatus(GameText.Format("ui.local_network.room_count_ip",
-                table.PlayerCount, LocalNetworkManager.MaxPlayers, table.LocalAddress));
+            if (table.IsHost && joined.Seat > 0)
+                PlayerFeedback.Toast(GameText.Format("ui.local_network.player_joined_toast", joined.PlayerName), ToastKind.Info);
+
+            RefreshModeUi();
         }
 
         private void OnStartMatch()
@@ -323,8 +483,8 @@ namespace Yahtzee.UI
 
             if (table.PlayerCount < 2)
             {
-                WriteStatus(GameText.Format("ui.local_network.need_one_more_ip", table.LocalAddress));
-                RefreshStartButton();
+                PlayerFeedback.Toast(GameText.Get("ui.local_network.need_one_more_ip"), ToastKind.Warning);
+                RefreshModeUi();
                 return;
             }
 
@@ -350,11 +510,18 @@ namespace Yahtzee.UI
             UIManager.Instance.SwitchToScreen(ScreenType.Gameplay);
         }
 
-        private void ConnectTo(string address)
+        private void ConnectTo(string address, bool fromIp = false)
         {
             PassAndPlayManager.Close();
-            WriteStatus(GameText.Get("ui.common.connecting"));
+            if (LocalNetworkManager.HasInstance)
+                LocalNetworkManager.Instance.StopDiscovery();
+            _scanning = false;
+            _scanMode = false;
+            _joinFromIp = fromIp;
+            _joining = !fromIp;
+            ClearServerList();
             LocalNetworkManager.Instance.ConnectToLocalHost(address);
+            RefreshModeUi();
         }
 
         private void SpawnServerRow(LocalHostFound found)
@@ -365,26 +532,114 @@ namespace Yahtzee.UI
             var row = Instantiate(serverRowPrefab, serverListContainer);
             row.SetActive(true);
             row.transform.localScale = Vector3.one;
-            var label = row.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (label != null)
-                label.text = GameText.Format("ui.local_network.device_row", found.Name, found.Address);
 
-            var button = row.GetComponent<Button>();
-            if (button == null)
-                button = row.GetComponentInChildren<Button>(true);
+            var nameLabel = row.transform.Find("Content/Name")?.GetComponent<TextMeshProUGUI>();
+            var ipLabel = row.transform.Find("Content/Ip")?.GetComponent<TextMeshProUGUI>();
+            if (nameLabel != null)
+            {
+                nameLabel.text = string.IsNullOrWhiteSpace(found.Name)
+                    ? GameText.Get("ui.lobby.room_default")
+                    : found.Name.Trim();
+                nameLabel.ForceMeshUpdate(true);
+            }
+            if (ipLabel != null)
+            {
+                ipLabel.text = found.Address ?? string.Empty;
+                ipLabel.ForceMeshUpdate(true);
+            }
 
-            if (button == null)
+            var rowRect = row.transform as RectTransform;
+            if (rowRect != null)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rowRect);
+
+            var join = row.transform.Find("Join")?.GetComponent<Button>();
+            if (join == null)
                 return;
+
+            var joinLabel = row.transform.Find("Join/Label")?.GetComponent<TextMeshProUGUI>();
+            if (joinLabel != null)
+            {
+                joinLabel.text = found.InMatch
+                    ? GameText.Get("ui.local_network.reconnect_row")
+                    : GameText.Get("ui.local_network.join_row");
+                joinLabel.ForceMeshUpdate(true);
+            }
+
+            if (found.InMatch && ipLabel != null)
+            {
+                ipLabel.text = GameText.Format("ui.local_network.room_in_match", found.Address ?? string.Empty);
+                ipLabel.ForceMeshUpdate(true);
+            }
 
             var address = found.Address;
             var bluetooth = _bluetoothMode;
-            button.onClick.AddListener(() =>
+            join.onClick.RemoveAllListeners();
+            join.onClick.AddListener(GameAudio.PlayUiClick);
+            join.onClick.AddListener(() =>
             {
                 if (bluetooth)
                     ConnectBluetooth(address);
                 else
                     ConnectTo(address);
             });
+        }
+
+        private void RefreshRoster()
+        {
+            if (_rosterContainer == null || !LocalNetworkManager.HasInstance)
+                return;
+
+            for (var index = _rosterContainer.childCount - 1; index >= 0; index--)
+                Destroy(_rosterContainer.GetChild(index).gameObject);
+
+            var table = LocalNetworkManager.Instance;
+            var show = (IsHostingWifi() || IsGuestInLobby()) && !table.InMatch;
+            if (_rosterTitle != null)
+                _rosterTitle.gameObject.SetActive(show);
+            _rosterContainer.gameObject.SetActive(show);
+            if (!show || _playerRowPrefab == null)
+                return;
+
+            for (var seat = 0; seat < table.PlayerCount; seat++)
+            {
+                var row = Instantiate(_playerRowPrefab, _rosterContainer);
+                row.SetActive(true);
+                row.transform.localScale = Vector3.one;
+
+                var nameLabel = row.transform.Find("Content/NameRow/Name")?.GetComponent<TextMeshProUGUI>()
+                    ?? row.transform.Find("Content/Name")?.GetComponent<TextMeshProUGUI>();
+                var ipLabel = row.transform.Find("Content/Ip")?.GetComponent<TextMeshProUGUI>();
+                var badge = row.transform.Find("Content/NameRow/HostBadge")
+                    ?? row.transform.Find("Content/HostBadge");
+                var kick = row.transform.Find("Kick")?.GetComponent<Button>();
+
+                if (nameLabel != null)
+                    nameLabel.text = table.NameOf(seat);
+                if (ipLabel != null)
+                    ipLabel.text = table.AddressOf(seat);
+
+                var isHostSeat = seat == 0;
+                if (badge != null)
+                    badge.gameObject.SetActive(isHostSeat);
+
+                if (kick != null)
+                {
+                    var canKick = table.IsHost && !isHostSeat;
+                    kick.gameObject.SetActive(canKick);
+                    if (canKick)
+                    {
+                        var seatToKick = seat;
+                        kick.onClick.RemoveAllListeners();
+                        kick.onClick.AddListener(GameAudio.PlayUiClick);
+                        kick.onClick.AddListener(() =>
+                        {
+                            if (LocalNetworkManager.HasInstance)
+                                LocalNetworkManager.Instance.KickGuest(seatToKick);
+                            RefreshModeUi();
+                        });
+                    }
+                }
+            }
         }
 
         private void OnBluetoothFound(BluetoothDeviceFound found)
@@ -407,7 +662,8 @@ namespace Yahtzee.UI
             if (!_bluetoothMode || !isActiveAndEnabled)
                 return;
 
-            WriteStatus(string.IsNullOrWhiteSpace(status) ? GameText.Get("ui.bluetooth.comm_error") : status);
+            if (!string.IsNullOrWhiteSpace(status))
+                PlayerFeedback.Toast(status, ToastKind.Info);
         }
 
         private void ConnectBluetooth(string address)
@@ -415,7 +671,6 @@ namespace Yahtzee.UI
             PassAndPlayManager.Close();
             if (LocalNetworkManager.HasInstance)
                 LocalNetworkManager.Instance.StopSession();
-            WriteStatus(GameText.Get("ui.bluetooth.connecting"));
             BluetoothNetworkManager.Instance.ConnectBluetooth(address);
         }
 
@@ -429,108 +684,194 @@ namespace Yahtzee.UI
                 Destroy(serverListContainer.GetChild(index).gameObject);
         }
 
-        private void WriteStatus(string message)
+        private void WriteScanStatus(string message)
         {
-            if (statusText != null)
-                statusText.text = message;
+            if (_scanStatusText != null)
+                _scanStatusText.text = message ?? string.Empty;
+        }
+
+        private bool IsHostingWifi()
+        {
+            if (_bluetoothMode || !LocalNetworkManager.HasInstance)
+                return false;
+
+            var table = LocalNetworkManager.Instance;
+            return table.IsHost && !table.InMatch;
+        }
+
+        private bool IsGuestInLobby()
+        {
+            if (_bluetoothMode || !LocalNetworkManager.HasInstance)
+                return false;
+
+            var table = LocalNetworkManager.Instance;
+            return !table.IsHost && !table.InMatch && table.StatusKind == LocalNetworkStatusKind.InRoom;
         }
 
         private void Wire()
         {
-            if (_wired)
+            // Always rebind: EnsureWidgets may recreate Back / Scan chrome after radius updates.
+            _wired = true;
+            Bind(startHostButton, OnStartHost);
+            Bind(connectManualButton, OnConnectManual);
+            Bind(scanNetworkButton, OnScan);
+            Bind(backToMenuButton, OnBack);
+            Bind(startMatchButton, OnStartMatch);
+            Bind(_bluetoothModeButton, OnBluetoothMode);
+        }
+
+        private static void Bind(Button button, UnityEngine.Events.UnityAction action)
+        {
+            if (button == null || action == null)
                 return;
 
-            _wired = true;
-            if (startHostButton != null)
-                startHostButton.onClick.AddListener(OnStartHost);
-            if (connectManualButton != null)
-                connectManualButton.onClick.AddListener(OnConnectManual);
-            if (scanNetworkButton != null)
-                scanNetworkButton.onClick.AddListener(OnScan);
-            if (backToMenuButton != null)
-                backToMenuButton.onClick.AddListener(OnBack);
-            if (startMatchButton != null)
-                startMatchButton.onClick.AddListener(OnStartMatch);
-            if (_bluetoothModeButton != null)
-                _bluetoothModeButton.onClick.AddListener(OnBluetoothMode);
+            button.onClick.RemoveAllListeners();
+            button.onClick.AddListener(GameAudio.PlayUiClick);
+            button.onClick.AddListener(action);
         }
 
         private void EnsureWidgets()
         {
+            if (_titleText == null)
+            {
+                _titleText = UiFactory.CreateFigmaLabel(transform, "Title", GameText.Get("ui.local_network.title"), 36f, FontWeight.Heavy, TitleBlue, TextAlignmentOptions.Center, -0.9f);
+                _titleText.textWrappingMode = TextWrappingModes.Normal;
+            }
+
+            if (_subtitleText == null)
+            {
+                _subtitleText = UiFactory.CreateFigmaLabel(transform, "Subtitle", GameText.Get("ui.local_network.hint_create_or_scan"), 17f, FontWeight.Medium, TextDark, TextAlignmentOptions.Center, 0.0166f);
+                _subtitleText.textWrappingMode = TextWrappingModes.Normal;
+                var c = _subtitleText.color;
+                c.a = 0.8f;
+                _subtitleText.color = c;
+            }
+
             if (statusText == null)
             {
-                statusText = UiFactory.CreateAutoLabel(transform, "Status", string.Empty, TextAlignmentOptions.Center);
+                statusText = UiFactory.CreateFigmaLabel(transform, "Status", string.Empty, 14f, FontWeight.SemiBold, TextMuted, TextAlignmentOptions.Center);
                 statusText.textWrappingMode = TextWrappingModes.Normal;
-                UiFactory.Place(statusText.rectTransform, 0.08f, 0.78f, 0.92f, 0.9f);
             }
 
             if (startHostButton == null)
-            {
                 startHostButton = UiFactory.CreatePrimaryButton(transform, GameText.Get("ui.local_network.create_room"));
-                UiFactory.Place(startHostButton.GetComponent<RectTransform>(), 0.12f, 0.66f, 0.88f, 0.76f);
+
+            // Match Create Room capsule rounding (PillSprite), keep cream secondary face.
+            if (scanNetworkButton != null && scanNetworkButton.name == "BtnNeutral")
+            {
+                Destroy(scanNetworkButton.gameObject);
+                scanNetworkButton = null;
+            }
+
+            if (scanNetworkButton == null)
+            {
+                scanNetworkButton = UiFactory.CreatePrimaryButton(transform, GameText.Get("ui.local_network.scan_devices"));
+                UiFactory.StyleSecondaryPill(scanNetworkButton);
             }
 
             if (ipInputField == null)
                 ipInputField = CreateIpField();
 
             if (connectManualButton == null)
-            {
                 connectManualButton = UiFactory.CreatePrimaryButton(transform, GameText.Get("ui.local_network.connect_by_ip"));
-                UiFactory.Place(connectManualButton.GetComponent<RectTransform>(), 0.12f, 0.46f, 0.88f, 0.55f);
+
+            if (_scanStatusText == null)
+            {
+                _scanStatusText = UiFactory.CreateFigmaLabel(transform, "ScanStatus", string.Empty, 17f, FontWeight.Medium, TextDark, TextAlignmentOptions.Center);
+                _scanStatusText.textWrappingMode = TextWrappingModes.Normal;
             }
 
-            if (scanNetworkButton == null)
+            if (_ipLabelText == null)
             {
-                scanNetworkButton = UiFactory.CreateMenuRow(transform, GameText.Get("ui.local_network.scan_devices"));
-                UiFactory.Place(scanNetworkButton.GetComponent<RectTransform>(), 0.12f, 0.35f, 0.88f, 0.44f);
+                _ipLabelText = UiFactory.CreateFigmaLabel(transform, "IpLabel", GameText.Get("ui.local_network.your_ip_label"), 14f, FontWeight.SemiBold, TextMuted, TextAlignmentOptions.Center);
             }
+
+            if (_ipPill == null)
+                _ipPill = CreateIpPill();
 
             if (serverListContainer == null)
-                serverListContainer = CreateServerList();
+                serverListContainer = CreateVerticalList("ServerList");
 
-            if (serverRowPrefab == null)
+            // Figma 87:20 — rebuild if missing Join/Label or Name still has a forced LayoutElement
+            // (undersized preferredHeight + Ellipsis made TMP emit an empty mesh).
+            var nameLe = serverRowPrefab != null
+                ? serverRowPrefab.transform.Find("Content/Name")?.GetComponent<LayoutElement>()
+                : null;
+            if (serverRowPrefab == null
+                || serverRowPrefab.transform.Find("Join/Label") == null
+                || nameLe != null)
+            {
+                if (serverRowPrefab != null)
+                    Destroy(serverRowPrefab);
                 serverRowPrefab = CreateServerRowPrefab();
+            }
+
+            if (_rosterTitle == null)
+            {
+                _rosterTitle = UiFactory.CreateFigmaLabel(transform, "RosterTitle", GameText.Get("ui.local_network.players_title"), 18f, FontWeight.Bold, TextDark, TextAlignmentOptions.Left, 0.1406f);
+            }
+
+            if (_rosterContainer == null)
+                _rosterContainer = CreateVerticalList("RosterList", topAlign: true);
+            else
+                ConfigureVerticalList(_rosterContainer.gameObject, topAlign: true);
+
+            // Rebuild if structure is stale or Avatar still has UiRoundedImage (wipes the icon sprite).
+            var avatarRounded = _playerRowPrefab != null
+                ? _playerRowPrefab.transform.Find("Avatar")?.GetComponent<UiRoundedImage>()
+                : null;
+            if (_playerRowPrefab == null
+                || _playerRowPrefab.transform.Find("Content/NameRow/Name") == null
+                || avatarRounded != null)
+            {
+                if (_playerRowPrefab != null)
+                    Destroy(_playerRowPrefab);
+                _playerRowPrefab = CreatePlayerRowPrefab();
+            }
 
             if (BluetoothNetworkManager.IsSupported && _bluetoothModeButton == null)
-            {
                 _bluetoothModeButton = UiFactory.CreateMenuRow(transform, GameText.Get("ui.local_network.mode_bluetooth"));
-                UiFactory.Place(_bluetoothModeButton.GetComponent<RectTransform>(), 0.12f, 0.91f, 0.88f, 0.98f);
+
+            // Recreate Back when chrome radius changes (old outline kept a 12px atlas).
+            if (backToMenuButton != null && BackOutlineNeedsRebuild(backToMenuButton))
+            {
+                if (_backWrap != null)
+                    Destroy(_backWrap.gameObject);
+                else
+                    Destroy(backToMenuButton.gameObject);
+                _backWrap = null;
+                backToMenuButton = null;
             }
 
             if (backToMenuButton == null)
             {
-                backToMenuButton = UiFactory.CreateButton(transform, GameText.Get("ui.common.back"));
-                UiFactory.Place(backToMenuButton.GetComponent<RectTransform>(), 0.22f, 0.03f, 0.78f, 0.11f);
+                // Same outline Back as Offline/Online Mode Hub — face = page cream, full hub width.
+                backToMenuButton = ModeHubFactory.CreateBackOutline(transform, ModeHubFactory.PageBgOffline);
+                _backWrap = backToMenuButton != null ? backToMenuButton.transform.parent : null;
+            }
+            else
+            {
+                ModeCardChrome.ApplyBackOutline(backToMenuButton, ModeHubFactory.PageBgOffline);
             }
 
             if (startMatchButton == null)
-            {
                 startMatchButton = UiFactory.CreatePrimaryButton(transform, GameText.Get("ui.common.start"));
-                UiFactory.Place(startMatchButton.GetComponent<RectTransform>(), 0.12f, 0.13f, 0.88f, 0.23f);
-            }
 
             ApplyTransportLabels();
-            RefreshStartButton();
+            RefreshModeUi();
         }
 
         private void ApplyTransportLabels()
         {
             SetButtonCaption(startHostButton, GameText.Get(_bluetoothMode ? "ui.bluetooth.become_visible" : "ui.local_network.create_room"));
-            SetButtonCaption(scanNetworkButton, GameText.Get(_bluetoothMode ? "ui.bluetooth.search_devices" : "ui.local_network.scan_devices"));
             SetButtonCaption(_bluetoothModeButton, GameText.Get(_bluetoothMode ? "ui.local_network.mode_wifi" : "ui.local_network.mode_bluetooth"));
             if (_bluetoothModeButton != null)
             {
-                _bluetoothModeButton.gameObject.SetActive(BluetoothNetworkManager.IsSupported);
                 if (_bluetoothMode)
                     UiFactory.StyleAccent(_bluetoothModeButton);
                 else
                     UiFactory.StyleGlass(_bluetoothModeButton);
             }
-
-            if (ipInputField != null)
-                ipInputField.gameObject.SetActive(!_bluetoothMode);
-            if (connectManualButton != null)
-                connectManualButton.gameObject.SetActive(!_bluetoothMode);
         }
 
         private static void SetButtonCaption(Button button, string caption)
@@ -538,22 +879,230 @@ namespace Yahtzee.UI
             if (button == null)
                 return;
 
+            var tmp = UiFactory.GetButtonCaptionTmp(button);
+            if (tmp != null)
+            {
+                tmp.text = caption;
+                return;
+            }
+
+            ModeHubFactorySetLabel(button.transform, caption);
+
             var label = button.GetComponentInChildren<Text>(true);
             if (label != null)
                 label.text = caption;
         }
 
-        private void RefreshStartButton()
+        private static void ModeHubFactorySetLabel(Transform root, string caption)
         {
-            if (startMatchButton == null)
+            if (root == null)
                 return;
 
+            var paths = new[] { "Face/Label", "Face/Content/Title", "Label" };
+            for (var i = 0; i < paths.Length; i++)
+            {
+                var t = root.Find(paths[i]);
+                if (t == null)
+                    continue;
+                var tmp = t.GetComponent<TextMeshProUGUI>();
+                if (tmp != null)
+                {
+                    tmp.text = caption;
+                    return;
+                }
+            }
+        }
+
+        private void RefreshModeUi()
+        {
+            var hosting = IsHostingWifi();
+            var guestLobby = IsGuestInLobby();
+            var scanningUi = !_bluetoothMode && _scanMode && !hosting && !guestLobby && !_joining;
+            var idleWifi = !_bluetoothMode && !hosting && !_scanMode && !guestLobby && !_joining;
             var table = LocalNetworkManager.HasInstance ? LocalNetworkManager.Instance : null;
-            var hosting = !_bluetoothMode && table != null && table.IsHost && !table.InMatch;
-            startMatchButton.gameObject.SetActive(hosting);
-            startMatchButton.interactable = hosting && table.PlayerCount >= 2;
-            if (hosting)
-                startMatchButton.transform.SetAsLastSibling();
+
+            if (_titleText != null)
+            {
+                _titleText.gameObject.SetActive(!_bluetoothMode);
+                if (hosting)
+                    StyleTitle(_titleText, GameText.Get("ui.local_network.room_open_title"), 28f, 36f, wrap: false);
+                else if (scanningUi)
+                    StyleTitle(_titleText, GameText.Get("ui.local_network.open_rooms_title"), 36f, 45f, wrap: true);
+                else if (guestLobby)
+                    StyleTitle(_titleText, GameText.Get("ui.local_network.waiting_host_short"), 28f, 36f, wrap: true);
+                else
+                    StyleTitle(_titleText, GameText.Get("ui.local_network.title"), 36f, 45f, wrap: false);
+            }
+
+            if (_subtitleText != null)
+            {
+                if (idleWifi)
+                {
+                    _subtitleText.gameObject.SetActive(true);
+                    StyleSubtitle(_subtitleText, GameText.Get("ui.local_network.hint_create_or_scan"));
+                }
+                else if (scanningUi)
+                {
+                    _subtitleText.gameObject.SetActive(true);
+                    StyleSubtitle(_subtitleText, _scanning
+                        ? GameText.Get("ui.local_network.scanning")
+                        : GameText.Get("ui.local_network.open_rooms_hint"));
+                }
+                else
+                {
+                    _subtitleText.gameObject.SetActive(false);
+                }
+            }
+
+            if (statusText != null)
+                statusText.gameObject.SetActive(false);
+
+            if (_ipLabelText != null)
+                _ipLabelText.gameObject.SetActive(hosting);
+            if (_ipPill != null)
+            {
+                _ipPill.SetActive(hosting && table != null);
+                if (hosting && table != null && _ipPillText != null)
+                    _ipPillText.text = table.LocalAddress;
+            }
+
+            if (startHostButton != null)
+                startHostButton.gameObject.SetActive(idleWifi || _bluetoothMode);
+
+            if (ipInputField != null)
+                ipInputField.gameObject.SetActive(idleWifi);
+            if (connectManualButton != null)
+                connectManualButton.gameObject.SetActive(idleWifi);
+
+            if (_scanStatusText != null)
+                _scanStatusText.gameObject.SetActive(false);
+
+            if (scanNetworkButton != null)
+            {
+                var showScanButton = idleWifi || _bluetoothMode || (scanningUi && !_scanning);
+                scanNetworkButton.gameObject.SetActive(showScanButton);
+                if (_bluetoothMode)
+                    SetButtonCaption(scanNetworkButton, GameText.Get("ui.bluetooth.search_devices"));
+                else if (scanningUi)
+                    SetButtonCaption(scanNetworkButton, GameText.Get("ui.local_network.scan_again"));
+                else
+                    SetButtonCaption(scanNetworkButton, GameText.Get("ui.local_network.scan_devices"));
+            }
+
+            if (serverListContainer != null)
+                serverListContainer.gameObject.SetActive(scanningUi || _bluetoothMode);
+
+            if (_bluetoothModeButton != null)
+                _bluetoothModeButton.gameObject.SetActive(BluetoothNetworkManager.IsSupported && idleWifi);
+
+            if (startMatchButton != null)
+            {
+                // Keep clickable while alone so Start can show the "need 2 players" toast.
+                startMatchButton.gameObject.SetActive(hosting);
+                startMatchButton.interactable = hosting;
+            }
+
+            if (backToMenuButton != null)
+            {
+                string backLabel;
+                if (hosting)
+                    backLabel = GameText.Get("ui.local_network.close_room");
+                else if (scanningUi)
+                    backLabel = GameText.Get("ui.local_network.cancel_search");
+                else
+                    backLabel = GameText.Get("ui.common.back");
+                SetButtonCaption(backToMenuButton, backLabel);
+            }
+
+            ApplyLayout(hosting, guestLobby, scanningUi, idleWifi);
+            RefreshRoster();
+        }
+
+        private void ApplyLayout(bool hosting, bool guestLobby, bool scanningUi, bool idleWifi)
+        {
+            if (_bluetoothModeButton != null)
+                UiFactory.Place(_bluetoothModeButton.GetComponent<RectTransform>(), 0.12f, 0.91f, 0.88f, 0.98f);
+
+            // Match Mode Hub footer width (PagePadX 20 on 375 artboard).
+            var backPad = ModeHubFactory.PagePadX / 375f;
+            PlaceBack(backPad, 0.04f, 1f - backPad, 0.105f);
+
+            if (startMatchButton != null)
+                UiFactory.Place(startMatchButton.GetComponent<RectTransform>(), 0.085f, 0.13f, 0.915f, 0.205f);
+
+            if ((hosting || guestLobby) && !_bluetoothMode)
+            {
+                // Figma 87:53 — top stack, list grows down from "Игроки" (not vertically centered).
+                if (_titleText != null)
+                    UiFactory.Place(_titleText.rectTransform, 0.08f, 0.90f, 0.92f, 0.96f);
+                if (_ipLabelText != null)
+                    UiFactory.Place(_ipLabelText.rectTransform, 0.1f, 0.845f, 0.9f, 0.89f);
+                if (_ipPill != null)
+                    UiFactory.Place(_ipPill.GetComponent<RectTransform>(), 0.28f, 0.78f, 0.72f, 0.835f);
+                if (_rosterTitle != null)
+                    UiFactory.PlaceExact(_rosterTitle.rectTransform, 0.064f, 0.725f, 0.936f, 0.76f);
+                if (_rosterContainer != null)
+                {
+                    // Top-anchored band under "Игроки", above Start (host) / Back (guest).
+                    PlaceTopAlignedList(
+                        _rosterContainer.GetComponent<RectTransform>(),
+                        0.064f,
+                        0.936f,
+                        0.715f);
+                }
+
+                return;
+            }
+
+            if (scanningUi)
+            {
+                if (_titleText != null)
+                    UiFactory.Place(_titleText.rectTransform, 0.08f, 0.76f, 0.92f, 0.94f);
+                if (_subtitleText != null)
+                    UiFactory.Place(_subtitleText.rectTransform, 0.12f, 0.69f, 0.88f, 0.76f);
+                if (scanNetworkButton != null)
+                    UiFactory.Place(scanNetworkButton.GetComponent<RectTransform>(), 0.043f, 0.59f, 0.957f, 0.67f);
+                if (serverListContainer != null)
+                    UiFactory.Place(serverListContainer.GetComponent<RectTransform>(), 0.043f, 0.14f, 0.957f, _scanning ? 0.67f : 0.57f);
+                return;
+            }
+
+            if (_titleText != null)
+                UiFactory.Place(_titleText.rectTransform, 0.08f, 0.84f, 0.92f, 0.94f);
+            if (_subtitleText != null)
+                UiFactory.Place(_subtitleText.rectTransform, 0.12f, 0.74f, 0.88f, 0.84f);
+            if (startHostButton != null)
+                UiFactory.Place(startHostButton.GetComponent<RectTransform>(), 0.043f, 0.64f, 0.957f, 0.72f);
+            if (scanNetworkButton != null)
+                UiFactory.Place(scanNetworkButton.GetComponent<RectTransform>(), 0.043f, 0.55f, 0.957f, 0.63f);
+            if (ipInputField != null)
+                UiFactory.Place(ipInputField.GetComponent<RectTransform>(), 0.043f, 0.36f, 0.957f, 0.43f);
+            if (connectManualButton != null)
+                UiFactory.Place(connectManualButton.GetComponent<RectTransform>(), 0.043f, 0.26f, 0.957f, 0.34f);
+        }
+
+        private void PlaceBack(float x0, float y0, float x1, float y1)
+        {
+            var target = _backWrap != null
+                ? (RectTransform)_backWrap
+                : backToMenuButton != null ? backToMenuButton.GetComponent<RectTransform>() : null;
+            if (target != null)
+                UiFactory.Place(target, x0, y0, x1, y1);
+
+            if (backToMenuButton != null)
+                ModeCardChrome.ApplyBackOutline(backToMenuButton, ModeHubFactory.PageBgOffline);
+        }
+
+        private void ApplyPageBackground()
+        {
+            UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
+            var backdrop = transform.Find("MenuBackdrop");
+            if (backdrop == null)
+                return;
+
+            var image = backdrop.GetComponent<Image>();
+            if (image != null)
+                image.color = ModeHubFactory.PageBgOffline;
         }
 
         private TMP_InputField CreateIpField()
@@ -561,23 +1110,29 @@ namespace Yahtzee.UI
             var fieldObject = new GameObject("IpInput", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
             fieldObject.layer = gameObject.layer;
             fieldObject.transform.SetParent(transform, false);
-            fieldObject.GetComponent<Image>().color = UIThemeConfig.CardBg;
+            var image = fieldObject.GetComponent<Image>();
+            image.sprite = UiFactory.SolidSprite;
+            image.type = Image.Type.Sliced;
+            image.color = InputFace;
+            UiFactory.EnsureRoundedImage(fieldObject).Configure(16f, 343, 56, false);
             var rect = fieldObject.GetComponent<RectTransform>();
-            UiFactory.Place(rect, 0.12f, 0.56f, 0.88f, 0.65f);
 
             var text = UiFactory.CreateAutoLabel(fieldObject.transform, "Text", string.Empty, TextAlignmentOptions.MidlineLeft);
+            text.fontSize = 17f;
+            text.color = TextDark;
             text.raycastTarget = false;
             UiFactory.Stretch(text.rectTransform);
-            text.rectTransform.offsetMin = new Vector2(16f, 6f);
-            text.rectTransform.offsetMax = new Vector2(-16f, -6f);
+            text.rectTransform.offsetMin = new Vector2(20f, 6f);
+            text.rectTransform.offsetMax = new Vector2(-20f, -6f);
 
             var placeholder = UiFactory.CreateAutoLabel(fieldObject.transform, "Placeholder", GameText.Get("ui.local_network.ip_placeholder"), TextAlignmentOptions.MidlineLeft);
-            placeholder.fontStyle = FontStyles.Italic;
-            placeholder.color = new Color(0.7f, 0.7f, 0.66f, 0.75f);
+            placeholder.fontStyle = FontStyles.Italic | FontStyles.Bold;
+            placeholder.fontSize = 17f;
+            placeholder.color = Hex(0xB5B2AA);
             placeholder.raycastTarget = false;
             UiFactory.Stretch(placeholder.rectTransform);
-            placeholder.rectTransform.offsetMin = new Vector2(16f, 6f);
-            placeholder.rectTransform.offsetMax = new Vector2(-16f, -6f);
+            placeholder.rectTransform.offsetMin = new Vector2(20f, 6f);
+            placeholder.rectTransform.offsetMax = new Vector2(-20f, -6f);
 
             var field = fieldObject.GetComponent<TMP_InputField>();
             field.textViewport = rect;
@@ -588,41 +1143,369 @@ namespace Yahtzee.UI
             return field;
         }
 
-        private Transform CreateServerList()
+        private GameObject CreateIpPill()
         {
-            var listObject = new GameObject("ServerList", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            var go = new GameObject("IpPill", typeof(RectTransform), typeof(Image));
+            go.layer = gameObject.layer;
+            go.transform.SetParent(transform, false);
+            var image = go.GetComponent<Image>();
+            image.sprite = UiFactory.SolidSprite;
+            image.type = Image.Type.Sliced;
+            image.color = IpPill;
+            UiFactory.EnsureRoundedImage(go).Configure(999f, 200, 40, false);
+            _ipPillText = UiFactory.CreateFigmaLabel(go.transform, "Value", "0.0.0.0", 18f, FontWeight.Bold, TextDark, TextAlignmentOptions.Center, 0.45f);
+            UiFactory.Stretch(_ipPillText.rectTransform);
+            go.SetActive(false);
+            return go;
+        }
+
+        private Transform CreateVerticalList(string name, bool topAlign = false)
+        {
+            var listObject = new GameObject(name, typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             listObject.layer = gameObject.layer;
             listObject.transform.SetParent(transform, false);
-            var rect = listObject.GetComponent<RectTransform>();
-            UiFactory.Place(rect, 0.08f, 0.13f, 0.92f, 0.34f);
+            ConfigureVerticalList(listObject, topAlign);
+            return listObject.transform;
+        }
+
+        private static void ConfigureVerticalList(GameObject listObject, bool topAlign)
+        {
+            if (listObject == null)
+                return;
+
             var layout = listObject.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = 8f;
-            layout.childAlignment = TextAnchor.UpperCenter;
+            if (layout == null)
+                layout = listObject.AddComponent<VerticalLayoutGroup>();
+            layout.spacing = UiFactory.FigmaPx(12f);
+            layout.childAlignment = topAlign ? TextAnchor.UpperLeft : TextAnchor.UpperCenter;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
+            layout.padding = new RectOffset(0, 0, 0, 0);
+
             var fitter = listObject.GetComponent<ContentSizeFitter>();
+            if (fitter == null)
+                fitter = listObject.AddComponent<ContentSizeFitter>();
             fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            return listObject.transform;
+
+            if (!topAlign)
+                return;
+
+            var rect = listObject.GetComponent<RectTransform>();
+            rect.pivot = new Vector2(0.5f, 1f);
+        }
+
+        private static void PlaceTopAlignedList(RectTransform rect, float xMin, float xMax, float topY)
+        {
+            if (rect == null)
+                return;
+
+            // Stretch width, pin top under "Игроки"; height comes from ContentSizeFitter (grows down).
+            rect.anchorMin = new Vector2(xMin, topY);
+            rect.anchorMax = new Vector2(xMax, topY);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = Vector2.zero;
+            rect.localScale = Vector3.one;
         }
 
         private GameObject CreateServerRowPrefab()
         {
-            var row = new GameObject("ServerRowPrefab", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
+            // Figma 87:20 — cream card, r22, p20, name 20 + IP 15@60%, Join 96×40 r14.
+            // 96 tall: TMP line metrics for FigmaPx(20) need more than Figma's 25px leading box.
+            const float rowH = 96f;
+            var row = new GameObject("ServerRowPrefab", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             row.layer = gameObject.layer;
             row.transform.SetParent(transform, false);
-            row.GetComponent<Image>().color = new Color(0.16f, 0.28f, 0.22f, 1f);
+            var image = row.GetComponent<Image>();
+            image.sprite = UiFactory.SolidSprite;
+            image.type = Image.Type.Sliced;
+            image.color = CardFace;
+            UiFactory.EnsureRoundedImage(row).Configure(
+                UiFactory.FigmaPx(22f),
+                Mathf.RoundToInt(UiFactory.FigmaPx(343f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(rowH)),
+                false);
+            var outline = row.AddComponent<Outline>();
+            outline.effectColor = CardBorder;
+            outline.effectDistance = new Vector2(1f, -1f);
+            var shadow = row.AddComponent<Shadow>();
+            shadow.effectColor = CardDepth;
+            shadow.effectDistance = new Vector2(0f, -UiFactory.FigmaPx(4f));
+            shadow.useGraphicAlpha = true;
             var element = row.GetComponent<LayoutElement>();
-            element.minHeight = 64f;
-            element.preferredHeight = 72f;
+            var rowPx = UiFactory.FigmaPx(rowH);
+            element.minHeight = rowPx;
+            element.preferredHeight = rowPx;
             element.flexibleWidth = 1f;
-            var label = UiFactory.CreateAutoLabel(row.transform, "Label", GameText.Get("ui.local_network.join_row"), TextAlignmentOptions.Center);
-            label.textWrappingMode = TextWrappingModes.Normal;
-            UiFactory.Stretch(label.rectTransform);
+
+            var layout = row.AddComponent<HorizontalLayoutGroup>();
+            var padX = Mathf.RoundToInt(UiFactory.FigmaPx(20f));
+            var padY = Mathf.RoundToInt(UiFactory.FigmaPx(18f));
+            layout.padding = new RectOffset(padX, padX, padY, padY);
+            layout.spacing = UiFactory.FigmaPx(12f);
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            content.layer = gameObject.layer;
+            content.transform.SetParent(row.transform, false);
+            var contentLe = content.GetComponent<LayoutElement>();
+            contentLe.flexibleWidth = 1f;
+            contentLe.minWidth = UiFactory.FigmaPx(120f);
+            var v = content.GetComponent<VerticalLayoutGroup>();
+            v.childAlignment = TextAnchor.MiddleLeft;
+            v.childControlWidth = true;
+            v.childControlHeight = true;
+            v.childForceExpandWidth = true;
+            v.childForceExpandHeight = false;
+            v.spacing = 0f;
+
+            var name = UiFactory.CreateFigmaLabel(
+                content.transform, "Name", string.Empty, 20f, FontWeight.SemiBold, TextDark, TextAlignmentOptions.Left, 0.0586f);
+            name.textWrappingMode = TextWrappingModes.NoWrap;
+            // Overflow: Ellipsis + a short LayoutElement height makes TMP drop the whole line (0 chars).
+            name.overflowMode = TextOverflowModes.Overflow;
+
+            var ip = UiFactory.CreateFigmaLabel(
+                content.transform, "Ip", string.Empty, 15f, FontWeight.Regular, TextDark, TextAlignmentOptions.Left, 0.0732f);
+            ip.textWrappingMode = TextWrappingModes.NoWrap;
+            ip.overflowMode = TextOverflowModes.Overflow;
+            var ipColor = ip.color;
+            ipColor.a = 0.6f;
+            ip.color = ipColor;
+
+            var joinW = UiFactory.FigmaPx(96f);
+            var joinH = UiFactory.FigmaPx(40f);
+            var join = new GameObject("Join", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement), typeof(HorizontalLayoutGroup));
+            join.layer = gameObject.layer;
+            join.transform.SetParent(row.transform, false);
+            var joinImg = join.GetComponent<Image>();
+            joinImg.sprite = UiFactory.SolidSprite;
+            joinImg.type = Image.Type.Sliced;
+            joinImg.color = JoinFace;
+            UiFactory.EnsureRoundedImage(join).Configure(
+                UiFactory.FigmaPx(14f),
+                Mathf.RoundToInt(joinW),
+                Mathf.RoundToInt(joinH),
+                false);
+            var joinShadow = join.AddComponent<Shadow>();
+            joinShadow.effectColor = JoinDepth;
+            joinShadow.effectDistance = new Vector2(0f, -UiFactory.FigmaPx(4f));
+            joinShadow.useGraphicAlpha = true;
+            var joinLayout = join.GetComponent<HorizontalLayoutGroup>();
+            joinLayout.padding = new RectOffset(4, 4, 2, 2);
+            joinLayout.childAlignment = TextAnchor.MiddleCenter;
+            joinLayout.childControlWidth = true;
+            joinLayout.childControlHeight = true;
+            joinLayout.childForceExpandWidth = false;
+            joinLayout.childForceExpandHeight = false;
+            var joinLe = join.GetComponent<LayoutElement>();
+            joinLe.preferredWidth = joinW;
+            joinLe.minWidth = joinW;
+            joinLe.preferredHeight = joinH;
+            joinLe.minHeight = joinH;
+            joinLe.flexibleWidth = 0f;
+            var joinLabel = UiFactory.CreateFigmaLabel(
+                join.transform, "Label", GameText.Get("ui.local_network.join_row"), 16f, FontWeight.SemiBold, Color.white, TextAlignmentOptions.Center, 0.1406f);
+            joinLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            joinLabel.overflowMode = TextOverflowModes.Ellipsis;
+            var joinBtn = join.GetComponent<Button>();
+            joinBtn.targetGraphic = joinImg;
+            joinBtn.transition = Selectable.Transition.None;
+
             row.SetActive(false);
             return row;
+        }
+
+        private GameObject CreatePlayerRowPrefab()
+        {
+            // Figma 87:73 / 87:86 — white card, soft shadow, 76 tall, p16, avatar 40, gap 12.
+            const float rowH = 76f;
+            var row = new GameObject("PlayerRowPrefab", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            row.layer = gameObject.layer;
+            row.transform.SetParent(transform, false);
+            var image = row.GetComponent<Image>();
+            image.sprite = UiFactory.SolidSprite;
+            image.type = Image.Type.Sliced;
+            image.color = PlayerCardFace;
+            UiFactory.EnsureRoundedImage(row).Configure(
+                UiFactory.FigmaPx(16f),
+                Mathf.RoundToInt(UiFactory.FigmaPx(327f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(rowH)),
+                false);
+            var shadow = row.AddComponent<Shadow>();
+            shadow.effectColor = PlayerCardShadow;
+            shadow.effectDistance = new Vector2(0f, -UiFactory.FigmaPx(4f));
+            shadow.useGraphicAlpha = true;
+            var element = row.GetComponent<LayoutElement>();
+            var rowPx = UiFactory.FigmaPx(rowH);
+            element.minHeight = rowPx;
+            element.preferredHeight = rowPx;
+            element.flexibleWidth = 1f;
+
+            var layout = row.AddComponent<HorizontalLayoutGroup>();
+            var pad = Mathf.RoundToInt(UiFactory.FigmaPx(16f));
+            layout.padding = new RectOffset(pad, pad, pad, pad);
+            layout.spacing = UiFactory.FigmaPx(12f);
+            layout.childAlignment = TextAnchor.MiddleLeft;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            var avatarPx = UiFactory.FigmaPx(40f);
+            var avatar = new GameObject("Avatar", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            avatar.layer = gameObject.layer;
+            avatar.transform.SetParent(row.transform, false);
+            var avatarImg = avatar.GetComponent<Image>();
+            // PNG is already circular — UiRoundedImage.Configure would replace it with a solid disc.
+            avatarImg.sprite = LoadAvatarSprite();
+            avatarImg.color = Color.white;
+            avatarImg.preserveAspect = true;
+            avatarImg.type = Image.Type.Simple;
+            avatarImg.raycastTarget = false;
+            var avatarLe = avatar.GetComponent<LayoutElement>();
+            avatarLe.preferredWidth = avatarPx;
+            avatarLe.preferredHeight = avatarPx;
+            avatarLe.minWidth = avatarPx;
+            avatarLe.minHeight = avatarPx;
+
+            var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            content.layer = gameObject.layer;
+            content.transform.SetParent(row.transform, false);
+            content.GetComponent<LayoutElement>().flexibleWidth = 1f;
+            var v = content.GetComponent<VerticalLayoutGroup>();
+            v.childAlignment = TextAnchor.MiddleLeft;
+            v.childControlWidth = true;
+            v.childControlHeight = true;
+            v.childForceExpandWidth = true;
+            v.childForceExpandHeight = false;
+            v.spacing = 0f;
+
+            var nameRow = new GameObject("NameRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            nameRow.layer = gameObject.layer;
+            nameRow.transform.SetParent(content.transform, false);
+            var nameLayout = nameRow.GetComponent<HorizontalLayoutGroup>();
+            nameLayout.spacing = UiFactory.FigmaPx(6f);
+            nameLayout.childAlignment = TextAnchor.MiddleLeft;
+            nameLayout.childControlWidth = true;
+            nameLayout.childControlHeight = true;
+            nameLayout.childForceExpandWidth = false;
+            nameLayout.childForceExpandHeight = false;
+
+            var name = UiFactory.CreateFigmaLabel(
+                nameRow.transform, "Name", string.Empty, 17f, FontWeight.Bold, TextDark, TextAlignmentOptions.Left, 0.1162f);
+            name.textWrappingMode = TextWrappingModes.NoWrap;
+            name.overflowMode = TextOverflowModes.Ellipsis;
+
+            var badge = new GameObject("HostBadge", typeof(RectTransform), typeof(Image), typeof(LayoutElement), typeof(HorizontalLayoutGroup));
+            badge.layer = gameObject.layer;
+            badge.transform.SetParent(nameRow.transform, false);
+            var badgeImg = badge.GetComponent<Image>();
+            badgeImg.sprite = UiFactory.SolidSprite;
+            badgeImg.type = Image.Type.Sliced;
+            badgeImg.color = HostBadgeBg;
+            UiFactory.EnsureRoundedImage(badge).Configure(999f, 48, 20, true);
+            var badgePadX = Mathf.RoundToInt(UiFactory.FigmaPx(8f));
+            var badgePadY = Mathf.RoundToInt(UiFactory.FigmaPx(2f));
+            var badgeLayout = badge.GetComponent<HorizontalLayoutGroup>();
+            badgeLayout.padding = new RectOffset(badgePadX, badgePadX, badgePadY, badgePadY);
+            badgeLayout.childAlignment = TextAnchor.MiddleCenter;
+            badgeLayout.childControlWidth = true;
+            badgeLayout.childControlHeight = true;
+            badgeLayout.childForceExpandWidth = false;
+            badgeLayout.childForceExpandHeight = false;
+            var badgeLe = badge.GetComponent<LayoutElement>();
+            badgeLe.preferredHeight = UiFactory.FigmaPx(20f);
+            badgeLe.minHeight = UiFactory.FigmaPx(20f);
+            var badgeLabel = UiFactory.CreateFigmaLabel(
+                badge.transform, "Label", GameText.Get("ui.local_network.host_badge"), 11f, FontWeight.Bold, TitleBlue, TextAlignmentOptions.Center);
+            badgeLabel.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var ip = UiFactory.CreateFigmaLabel(
+                content.transform, "Ip", string.Empty, 12f, FontWeight.Medium, TextMuted, TextAlignmentOptions.Left, 0.0703f);
+            ip.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var kick = new GameObject("Kick", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement), typeof(HorizontalLayoutGroup));
+            kick.layer = gameObject.layer;
+            kick.transform.SetParent(row.transform, false);
+            var kickImg = kick.GetComponent<Image>();
+            kickImg.sprite = UiFactory.SolidSprite;
+            kickImg.type = Image.Type.Sliced;
+            kickImg.color = KickFace;
+            UiFactory.EnsureRoundedImage(kick).Configure(
+                UiFactory.FigmaPx(8f),
+                Mathf.RoundToInt(UiFactory.FigmaPx(92f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(30f)),
+                false);
+            var kickOutline = kick.AddComponent<Outline>();
+            kickOutline.effectColor = KickBorder;
+            kickOutline.effectDistance = new Vector2(1f, -1f);
+            var kickPadX = Mathf.RoundToInt(UiFactory.FigmaPx(12f));
+            var kickPadY = Mathf.RoundToInt(UiFactory.FigmaPx(6f));
+            var kickLayout = kick.GetComponent<HorizontalLayoutGroup>();
+            kickLayout.padding = new RectOffset(kickPadX, kickPadX, kickPadY, kickPadY);
+            kickLayout.childAlignment = TextAnchor.MiddleCenter;
+            kickLayout.childControlWidth = true;
+            kickLayout.childControlHeight = true;
+            kickLayout.childForceExpandWidth = false;
+            kickLayout.childForceExpandHeight = false;
+            var kickLe = kick.GetComponent<LayoutElement>();
+            kickLe.preferredWidth = UiFactory.FigmaPx(92f);
+            kickLe.preferredHeight = UiFactory.FigmaPx(30f);
+            kickLe.minWidth = UiFactory.FigmaPx(88f);
+            kickLe.minHeight = UiFactory.FigmaPx(30f);
+            var kickLabel = UiFactory.CreateFigmaLabel(
+                kick.transform, "Label", GameText.Get("ui.local_network.kick"), 12f, FontWeight.Bold, KickText, TextAlignmentOptions.Center, 0.1289f);
+            kickLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            kick.GetComponent<Button>().targetGraphic = kickImg;
+            kick.GetComponent<Button>().transition = Selectable.Transition.None;
+
+            row.SetActive(false);
+            return row;
+        }
+
+        private static Sprite LoadAvatarSprite()
+        {
+            var sprites = Resources.LoadAll<Sprite>("UI/Feedback/avatar_placeholder");
+            if (sprites != null && sprites.Length > 0 && sprites[0] != null)
+                return sprites[0];
+
+            return Resources.Load<Sprite>("UI/Feedback/avatar_placeholder") ?? UiFactory.SolidSprite;
+        }
+
+        private static bool BackOutlineNeedsRebuild(Button back)
+        {
+            if (back == null)
+                return false;
+
+            var minRadius = UiFactory.FigmaPx(ModeHubFactory.BackRadius) * 0.75f;
+            var rounded = back.GetComponentsInChildren<UiRoundedImage>(true);
+            if (rounded == null || rounded.Length == 0)
+                return true;
+
+            for (var index = 0; index < rounded.Length; index++)
+            {
+                if (rounded[index] != null && rounded[index].CornerRadius + 0.01f < minRadius)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static Color Hex(int rgb)
+        {
+            return new Color(
+                ((rgb >> 16) & 0xFF) / 255f,
+                ((rgb >> 8) & 0xFF) / 255f,
+                (rgb & 0xFF) / 255f,
+                1f);
         }
     }
 }

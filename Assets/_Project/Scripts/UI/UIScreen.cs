@@ -11,7 +11,10 @@ namespace Yahtzee.UI
             gameObject.SetActive(true);
         }
 
-        public virtual void Hide()
+        /// <param name="sanitizeRegistry">
+        /// When false, caller already sanitized the uGUI Selectable registry for this transition.
+        /// </param>
+        public virtual void Hide(bool sanitizeRegistry = true)
         {
             if (!gameObject.activeSelf)
                 return;
@@ -19,7 +22,8 @@ namespace Yahtzee.UI
             // Compact any corrupt uGUI Selectable slots first, then detach this screen's
             // controls so Selectable.OnDisable is a no-op (avoids IndexOutOfRange when
             // s_SelectableCount is already 0 but m_EnableCalled is still true).
-            UiFactory.SanitizeSelectableRegistry();
+            if (sanitizeRegistry)
+                UiFactory.SanitizeSelectableRegistry();
             UiFactory.PrepareSelectablesForTeardown(transform);
             gameObject.SetActive(false);
         }

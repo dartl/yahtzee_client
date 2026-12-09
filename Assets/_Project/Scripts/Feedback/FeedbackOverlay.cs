@@ -14,9 +14,21 @@ namespace Yahtzee.Feedback
     /// </summary>
     public sealed class FeedbackOverlay : MonoBehaviour
     {
+        private readonly struct ToastRequest
+        {
+            public readonly string Message;
+            public readonly ToastKind Kind;
+
+            public ToastRequest(string message, ToastKind kind)
+            {
+                Message = message;
+                Kind = kind;
+            }
+        }
+
         public static FeedbackOverlay Instance { get; private set; }
 
-        private readonly Queue<string> _toasts = new Queue<string>();
+        private readonly Queue<ToastRequest> _toasts = new Queue<ToastRequest>();
         private GameObject _bannerRoot;
         private Text _bannerLabel;
         private GameObject _blockRoot;
@@ -24,18 +36,23 @@ namespace Yahtzee.Feedback
         private Text _blockBody;
         private Button _blockRetry;
         private Text _blockRetryLabel;
-        private GameObject _toastRoot;
-        private Text _toastLabel;
+        private ToastView _toastView;
         private float _toastUntil;
         private float _retryCountdown;
         private Action _retryAction;
         private bool _localeHooked;
 
-        public static FeedbackOverlay Ensure(Transform canvasRoot)
+        public static FeedbackOverlay Ensure(Transform hint = null)
         {
             if (Instance != null)
+            {
+                Instance.BuildIfNeeded();
+                Instance.Hook();
+                Instance.EnsureOnCanvasTop(hint);
                 return Instance;
+            }
 
+            var canvasRoot = ResolveCanvasRoot(hint);
             var existing = canvasRoot != null
                 ? canvasRoot.GetComponentInChildren<FeedbackOverlay>(true)
                 : FindAnyObjectByType<FeedbackOverlay>(FindObjectsInactive.Include);
@@ -44,12 +61,13 @@ namespace Yahtzee.Feedback
                 Instance = existing;
                 existing.BuildIfNeeded();
                 existing.Hook();
+                existing.EnsureOnCanvasTop(hint);
                 return existing;
             }
 
             var go = new GameObject("FeedbackOverlay", typeof(RectTransform), typeof(FeedbackOverlay));
             go.layer = canvasRoot != null ? canvasRoot.gameObject.layer : 5;
-            go.transform.SetParent(canvasRoot, false);
+            go.transform.SetParent(canvasRoot != null ? canvasRoot : hint, false);
             var rect = go.GetComponent<RectTransform>();
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
@@ -58,7 +76,53 @@ namespace Yahtzee.Feedback
             Instance = go.GetComponent<FeedbackOverlay>();
             Instance.BuildIfNeeded();
             Instance.Hook();
+            Instance.EnsureOnCanvasTop(hint);
             return Instance;
+        }
+
+        public static void PushToast(string message, ToastKind kind = ToastKind.Error)
+        {
+            var overlay = Ensure();
+            if (overlay == null)
+                return;
+
+            overlay.EnqueueToast(message, kind);
+        }
+
+        private static Transform ResolveCanvasRoot(Transform hint)
+        {
+            if (hint != null)
+            {
+                var canvas = hint.GetComponentInParent<Canvas>();
+                if (canvas != null)
+                    return canvas.rootCanvas != null ? canvas.rootCanvas.transform : canvas.transform;
+                return hint;
+            }
+
+            if (UIManager.Instance != null)
+            {
+                var canvas = UIManager.Instance.GetComponentInParent<Canvas>();
+                if (canvas != null)
+                    return canvas.rootCanvas != null ? canvas.rootCanvas.transform : canvas.transform;
+                return UIManager.Instance.transform;
+            }
+
+            var any = FindAnyObjectByType<Canvas>();
+            return any != null ? any.transform : null;
+        }
+
+        private void EnsureOnCanvasTop(Transform hint = null)
+        {
+            var canvasRoot = ResolveCanvasRoot(hint != null ? hint : transform);
+            if (canvasRoot != null && transform.parent != canvasRoot)
+                transform.SetParent(canvasRoot, false);
+
+            var rect = (RectTransform)transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            transform.SetAsLastSibling();
         }
 
         private void Awake()
@@ -109,11 +173,8 @@ namespace Yahtzee.Feedback
 
         private void Update()
         {
-            if (_toastRoot != null && _toastRoot.activeSelf && Time.unscaledTime >= _toastUntil)
-            {
-                _toastRoot.SetActive(false);
-                ShowNextToast();
-            }
+            if (_toastView != null && _toastView.gameObject.activeSelf && Time.unscaledTime >= _toastUntil)
+                DismissToast();
 
             if (_blockRetryLabel == null || _retryCountdown <= 0f)
                 return;
@@ -154,7 +215,7 @@ namespace Yahtzee.Feedback
             switch (feedback.Severity)
             {
                 case FeedbackSeverity.Toast:
-                    EnqueueToast(feedback.Message);
+                    EnqueueToast(feedback.Message, ResolveToastKind(feedback));
                     break;
                 case FeedbackSeverity.Banner:
                     ShowBanner(feedback.Message);
@@ -251,13 +312,14 @@ namespace Yahtzee.Feedback
                 HandleService(PlayerFeedback.ServiceStatus, null, null);
         }
 
-        private void EnqueueToast(string message)
+        private void EnqueueToast(string message, ToastKind kind)
         {
             if (string.IsNullOrWhiteSpace(message))
                 return;
 
-            _toasts.Enqueue(message);
-            if (_toastRoot != null && _toastRoot.activeSelf)
+            EnsureOnCanvasTop();
+            _toasts.Enqueue(new ToastRequest(message.Trim(), kind));
+            if (_toastView != null && _toastView.gameObject.activeSelf)
                 return;
 
             ShowNextToast();
@@ -265,13 +327,49 @@ namespace Yahtzee.Feedback
 
         private void ShowNextToast()
         {
-            if (_toasts.Count == 0 || _toastRoot == null || _toastLabel == null)
+            if (_toasts.Count == 0)
                 return;
 
-            _toastLabel.text = _toasts.Dequeue();
-            _toastRoot.SetActive(true);
-            _toastRoot.transform.SetAsLastSibling();
-            _toastUntil = Time.unscaledTime + 2.8f;
+            EnsureToastView();
+            if (_toastView == null)
+                return;
+
+            var next = _toasts.Dequeue();
+            _toastView.Bind(next.Message, next.Kind, DismissToast);
+            _toastView.gameObject.SetActive(true);
+            _toastView.transform.SetAsLastSibling();
+            EnsureOnCanvasTop();
+            _toastUntil = Time.unscaledTime + ToastView.AutoHideSeconds;
+        }
+
+        private void DismissToast()
+        {
+            if (_toastView != null)
+                _toastView.gameObject.SetActive(false);
+
+            _toastUntil = 0f;
+            ShowNextToast();
+        }
+
+        private static ToastKind ResolveToastKind(FeedbackEvent feedback)
+        {
+            if (feedback.Kind != ToastKind.Error
+                || feedback.Severity != FeedbackSeverity.Toast)
+                return feedback.Kind;
+
+            if (feedback.Category == ApiErrorCategory.Transport)
+                return ToastKind.Warning;
+
+            if (feedback.Category == ApiErrorCategory.Validation
+                || feedback.Category == ApiErrorCategory.Auth
+                || feedback.Category == ApiErrorCategory.Economy)
+                return ToastKind.Error;
+
+            if (feedback.Category == ApiErrorCategory.Lobby
+                || feedback.Category == ApiErrorCategory.Gameplay)
+                return ToastKind.Info;
+
+            return ToastKind.Error;
         }
 
         private void ShowBanner(string message)
@@ -391,16 +489,7 @@ namespace Yahtzee.Feedback
             StretchLabel(_bannerLabel);
             _bannerRoot.SetActive(false);
 
-            _toastRoot = CreatePanel("Toast", new Color(0.059f, 0.090f, 0.165f, 0.94f));
-            var toastRect = _toastRoot.GetComponent<RectTransform>();
-            toastRect.anchorMin = new Vector2(0.12f, 0.08f);
-            toastRect.anchorMax = new Vector2(0.88f, 0.18f);
-            toastRect.offsetMin = Vector2.zero;
-            toastRect.offsetMax = Vector2.zero;
-            _toastLabel = UiFactory.CreateLabel(_toastRoot.transform, "ToastLabel", string.Empty, 24, TextAnchor.MiddleCenter);
-            StretchLabel(_toastLabel);
-            _toastLabel.color = Color.white;
-            _toastRoot.SetActive(false);
+            EnsureToastView();
 
             _blockRoot = CreatePanel("Block", new Color(0.02f, 0.03f, 0.05f, 0.82f));
             var blockRect = _blockRoot.GetComponent<RectTransform>();
@@ -435,6 +524,23 @@ namespace Yahtzee.Feedback
 
             _blockRoot.SetActive(false);
             transform.SetAsLastSibling();
+        }
+
+        private void EnsureToastView()
+        {
+            if (_toastView != null)
+            {
+                ToastView.EnsureOverlayCanvas(_toastView.gameObject);
+                return;
+            }
+
+            var orphan = GetComponentInChildren<ToastView>(true);
+            if (orphan != null)
+                DestroyImmediate(orphan.gameObject);
+
+            _toastView = ToastView.Create(transform);
+            _toastView.gameObject.SetActive(false);
+            ToastView.EnsureOverlayCanvas(_toastView.gameObject);
         }
 
         private GameObject CreatePanel(string name, Color color)

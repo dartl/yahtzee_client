@@ -30,6 +30,7 @@ namespace Yahtzee.UI
         public GameObject btnModeNavRow;
         public GameObject btnModeTutorial;
         public GameObject btnModeBackOutline;
+        public GameObject btnModeNeutral;
 
         [Header("Gameplay")]
         public GameObject scoreCell;
@@ -43,6 +44,8 @@ namespace Yahtzee.UI
         public GameObject overlayCard;
         public GameObject overlayConnection;
         public GameObject botDifficultyModal;
+        public GameObject turnHandoffModal;
+        public GameObject toastNotification;
 
         [Header("Screens")]
         public GameObject screenMainMenu;

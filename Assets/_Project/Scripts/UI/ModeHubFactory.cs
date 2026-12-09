@@ -16,6 +16,7 @@ namespace Yahtzee.UI
     {
         public static readonly Color PageBgOnline = Hex(0xFDFCF7);
         public static readonly Color PageBgOffline = Hex(0xFDF9F3);
+        public static readonly Color PageBgPassPlay = Hex(0xFDFCF7);
         public static readonly Color Accent = Hex(0x3B59FF);
         // Hard 4px shadow rgba(40,60,180,0.3) over cream page.
         public static readonly Color AccentDepth = new Color(40f / 255f, 60f / 255f, 180f / 255f, 0.55f);
@@ -25,6 +26,10 @@ namespace Yahtzee.UI
         public static readonly Color CardBorder = Hex(0xF0EDE4);
         // drop-shadow 0 4 0 rgba(215,210,190,0.4)
         public static readonly Color CardDepth = new Color(215f / 255f, 210f / 255f, 190f / 255f, 0.55f);
+        // Figma 82:371 — cream face + 5px hard ledge #DFE0D5.
+        public static readonly Color NeutralFace = Hex(0xFFFEFA);
+        public static readonly Color NeutralLabel = Hex(0x222720);
+        public static readonly Color NeutralDepth = new Color(223f / 255f, 224f / 255f, 213f / 255f, 0.55f);
         public static readonly Color Divider = Hex(0xE8E4D8);
         public static readonly Color IconBlue = Hex(0xEFF6FF);
         public static readonly Color IconOrange = Hex(0xFFF7ED);
@@ -35,12 +40,17 @@ namespace Yahtzee.UI
 
         public const float PagePadX = 20f;
         public const float PagePadTop = 48f;
+        public const float PagePadTopPassPlay = 56f;
         public const float PagePadBottom = 40f;
         public const float SectionGap = 24f;
         public const float CardGap = 12f;
+        public const float NeutralGap = 16f;
         public const float DepthPx = 4f;
-        public const float CardRadius = 16f;
-        public const float BackRadius = 12f;
+        public const float NeutralDepthPx = 5f;
+        public const float CardRadius = 24f;
+        public const float NeutralRadius = 28f;
+        public const float NeutralHeight = 80f;
+        public const float BackRadius = 24f;
         public const float BackHeight = 52f;
         public const float BackBorder = 2f;
         public const float NavRowHeight = 64f;
@@ -133,6 +143,72 @@ namespace Yahtzee.UI
             ModeHubScrollFitter.Bind(shell.Scroll);
         }
 
+        /// <summary>
+        /// Figma 82:364 «Offline Pass &amp; Play» — centered title, neutral option stack,
+        /// outline Back. Cards vertically center between header and Back on tall phones.
+        /// </summary>
+        public static Shell BeginPassPlay(
+            Transform host,
+            string title,
+            string subtitle,
+            UnityAction onBack)
+        {
+            if (host == null)
+                return null;
+
+            UiFactory.ClearContent(host);
+            var hostRect = host as RectTransform;
+            if (hostRect != null)
+                UiFactory.Stretch(hostRect);
+
+            var hostImg = host.GetComponent<Image>();
+            if (hostImg == null)
+                hostImg = host.gameObject.AddComponent<Image>();
+            hostImg.sprite = UiFactory.SolidSprite;
+            hostImg.type = Image.Type.Simple;
+            hostImg.color = PageBgPassPlay;
+            hostImg.raycastTarget = true;
+
+            var shellGo = new GameObject("PassPlayHub", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            shellGo.layer = host.gameObject.layer;
+            shellGo.transform.SetParent(host, false);
+            var shellRect = shellGo.GetComponent<RectTransform>();
+            UiFactory.Stretch(shellRect);
+
+            var shellLayout = shellGo.GetComponent<VerticalLayoutGroup>();
+            shellLayout.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(PagePadTopPassPlay)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(PagePadBottom)));
+            shellLayout.spacing = UiFactory.FigmaPx(SectionGap);
+            shellLayout.childAlignment = TextAnchor.UpperCenter;
+            shellLayout.childControlWidth = true;
+            shellLayout.childControlHeight = true;
+            shellLayout.childForceExpandWidth = true;
+            shellLayout.childForceExpandHeight = false;
+
+            var header = BuildCenteredHeader(shellGo.transform, title, subtitle);
+            var scrollContent = BuildScroll(shellGo.transform, out var scroll);
+            var stack = BeginNeutralStack(scrollContent);
+            var back = BuildBack(shellGo.transform, onBack, PageBgPassPlay);
+
+            return new Shell
+            {
+                Root = shellRect,
+                Header = header,
+                Content = stack,
+                Scroll = scroll,
+                TutorialButton = null,
+                BackButton = back
+            };
+        }
+
+        public static Button AddNeutralOption(Transform parent, string label, UnityAction onClick = null)
+        {
+            return BuildNeutralOption(parent, label, onClick);
+        }
+
         public static Button AddPrimaryCard(Transform parent, ModeCardSpec spec)
         {
             return BuildCard(parent, spec, primary: true);
@@ -159,6 +235,22 @@ namespace Yahtzee.UI
             return go.GetComponent<RectTransform>();
         }
 
+        public static RectTransform BeginNeutralStack(Transform parent)
+        {
+            var go = new GameObject("NeutralStack", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            go.GetComponent<LayoutElement>().flexibleWidth = 1f;
+            var layout = go.GetComponent<VerticalLayoutGroup>();
+            layout.spacing = UiFactory.FigmaPx(NeutralGap);
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            return go.GetComponent<RectTransform>();
+        }
+
         public static Button CreateTutorialChip(Transform parent, UnityAction onClick = null)
         {
             return BuildTutorialButton(parent, onClick);
@@ -166,7 +258,12 @@ namespace Yahtzee.UI
 
         public static Button CreateBackOutline(Transform parent, UnityAction onClick = null)
         {
-            return BuildBack(parent, onClick, PageBgOnline);
+            return CreateBackOutline(parent, PageBgOnline, onClick);
+        }
+
+        public static Button CreateBackOutline(Transform parent, Color pageBg, UnityAction onClick = null)
+        {
+            return BuildBack(parent, onClick, pageBg);
         }
 
         public static Button AddLeadersRow(Transform parent, UnityAction onClick)
@@ -318,6 +415,114 @@ namespace Yahtzee.UI
 
             tutorial = BuildTutorialButton(go.transform, onTutorial);
             return go.GetComponent<RectTransform>();
+        }
+
+        private static RectTransform BuildCenteredHeader(Transform parent, string title, string subtitle)
+        {
+            var go = new GameObject("Header", typeof(RectTransform), typeof(LayoutElement));
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            var le = go.GetComponent<LayoutElement>();
+            // Figma 82:365 — 45 + 8 + 26 = 79.
+            le.preferredHeight = UiFactory.FigmaPx(79f);
+            le.minHeight = le.preferredHeight;
+            le.flexibleWidth = 1f;
+            le.flexibleHeight = 0f;
+
+            var copy = new GameObject("Copy", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            copy.layer = go.layer;
+            copy.transform.SetParent(go.transform, false);
+            UiFactory.Stretch(copy.GetComponent<RectTransform>());
+            var copyLayout = copy.GetComponent<VerticalLayoutGroup>();
+            copyLayout.spacing = UiFactory.FigmaPx(8f);
+            copyLayout.childAlignment = TextAnchor.UpperCenter;
+            copyLayout.childControlWidth = true;
+            copyLayout.childControlHeight = true;
+            copyLayout.childForceExpandWidth = true;
+            copyLayout.childForceExpandHeight = false;
+
+            var titleLabel = UiFactory.CreateFigmaLabel(
+                copy.transform, "Title", title, 36f, ExtraBold, Accent, TextAlignmentOptions.Center);
+            titleLabel.enableWordWrapping = false;
+            titleLabel.overflowMode = TextOverflowModes.Overflow;
+            ApplyLineHeight(titleLabel, 36f, 45f);
+            var titleLe = titleLabel.gameObject.AddComponent<LayoutElement>();
+            titleLe.preferredHeight = UiFactory.FigmaPx(45f);
+            titleLe.minHeight = titleLe.preferredHeight;
+
+            var subtitleLabel = UiFactory.CreateFigmaLabel(
+                copy.transform, "Subtitle", subtitle, 17f, FontWeight.Medium, Subtitle, TextAlignmentOptions.Center);
+            subtitleLabel.enableWordWrapping = true;
+            subtitleLabel.overflowMode = TextOverflowModes.Ellipsis;
+            ApplyLineHeight(subtitleLabel, 17f, 25.5f);
+            var subtitleLe = subtitleLabel.gameObject.AddComponent<LayoutElement>();
+            subtitleLe.preferredHeight = UiFactory.FigmaPx(26f);
+            subtitleLe.minHeight = subtitleLe.preferredHeight;
+
+            return go.GetComponent<RectTransform>();
+        }
+
+        private static Button BuildNeutralOption(Transform parent, string label, UnityAction onClick)
+        {
+            var canvas = parent != null ? parent.GetComponentInParent<Canvas>() : null;
+            var scale = UiFactory.CaptionSizeForCanvas(canvas, 1f);
+            var heightPx = NeutralHeight * scale;
+
+            var catalog = UiPrefabCatalog.Active;
+            var prefab = catalog != null ? catalog.btnModeNeutral : null;
+            if (prefab != null)
+            {
+                var go = UiFactory.InstantiateControl(prefab, parent, "BtnNeutral");
+                StretchWidth(go, heightPx);
+                if (!Mathf.Approximately(scale, 1f))
+                    ScaleDesignSubtree(go.transform, scale);
+
+                SetLabelText(go.transform, "Face/Label", label);
+
+                var button = go.GetComponent<Button>() ?? go.AddComponent<Button>();
+                button.transition = Selectable.Transition.None;
+                ModeCardChrome.ApplyNeutral(button);
+                if (onClick != null)
+                    button.onClick.AddListener(onClick);
+                return button;
+            }
+
+            var fallback = CreateShadowedButton(
+                parent,
+                "BtnNeutral",
+                heightPx,
+                NeutralRadius,
+                NeutralFace,
+                NeutralDepth,
+                withBorder: true,
+                designAtlasH: Mathf.RoundToInt(NeutralHeight));
+            StretchWidth(fallback, heightPx);
+
+            var depth = fallback.transform.Find("DepthLedge") as RectTransform;
+            if (depth != null)
+                ApplyDepthLedgeRect(depth, UiFactory.FigmaPx(NeutralDepthPx));
+            var depthImg = depth != null ? depth.GetComponent<Image>() : null;
+            if (depthImg != null)
+                depthImg.color = NeutralDepth;
+
+            var caption = UiFactory.CreateFigmaLabel(
+                fallback.transform.Find("Face"),
+                "Label",
+                label ?? string.Empty,
+                20f,
+                FontWeight.SemiBold,
+                NeutralLabel,
+                TextAlignmentOptions.Center,
+                0.0781f);
+            ApplyLineHeight(caption, 20f, 30f);
+            StretchLabel(caption);
+
+            var fallbackButton = fallback.GetComponent<Button>();
+            fallbackButton.transition = Selectable.Transition.None;
+            ModeCardChrome.ApplyNeutral(fallbackButton);
+            if (onClick != null)
+                fallbackButton.onClick.AddListener(onClick);
+            return fallbackButton;
         }
 
         private static Button BuildTutorialButton(Transform parent, UnityAction onClick)
@@ -529,7 +734,7 @@ namespace Yahtzee.UI
             borderImg.sprite = UiFactory.SolidSprite;
             borderImg.color = Accent;
             borderImg.raycastTarget = false;
-            UiFactory.EnsureRoundedImage(border).Configure(BackRadius, 335, Mathf.RoundToInt(BackHeight), false);
+            UiFactory.EnsureRoundedImage(border).Configure(UiFactory.FigmaPx(BackRadius), 335, Mathf.RoundToInt(BackHeight), false);
 
             var face = new GameObject("Face", typeof(RectTransform), typeof(Image));
             face.layer = fallback.layer;
@@ -544,7 +749,11 @@ namespace Yahtzee.UI
             faceImg.sprite = UiFactory.SolidSprite;
             faceImg.color = pageBg;
             faceImg.raycastTarget = false;
-            UiFactory.EnsureRoundedImage(face).Configure(Mathf.Max(1f, BackRadius - BackBorder), 331, Mathf.RoundToInt(BackHeight - 4f), false);
+            UiFactory.EnsureRoundedImage(face).Configure(
+                Mathf.Max(1f, UiFactory.FigmaPx(BackRadius - BackBorder)),
+                331,
+                Mathf.RoundToInt(BackHeight - 4f),
+                false);
 
             var caption = UiFactory.CreateFigmaLabel(
                 face.transform, "Label", GameText.Get("ui.common.back"), 17f, ExtraBold, Accent, TextAlignmentOptions.Center, 0.0996f);
@@ -694,6 +903,8 @@ namespace Yahtzee.UI
             for (var i = 0; i < labels.Length; i++)
                 labels[i].fontSize *= scale;
 
+            // Prefabs are authored at 375; scale corner atlases to the live menu canvas.
+            // Cost is paid during Mode Hub Prewarm, not on the click that opens the screen.
             var rounded = root.GetComponentsInChildren<UiRoundedImage>(true);
             for (var i = 0; i < rounded.Length; i++)
                 rounded[i].ScaleCornerRadius(scale);

@@ -75,6 +75,7 @@ namespace Yahtzee.Editor
                 var catalog = LoadOrCreateCatalog();
                 catalog.btnModeTutorial = SaveControl(canvas.transform, "BtnModeTutorial", BuildModeTutorial);
                 catalog.btnModeBackOutline = SaveControl(canvas.transform, "BtnModeBackOutline", BuildModeBackOutline);
+                catalog.btnModeNeutral = SaveControl(canvas.transform, "BtnModeNeutral", BuildModeNeutral);
                 catalog.btnModeNavRow = SaveControl(canvas.transform, "BtnModeNavRow", BuildModeNavRow);
                 EditorUtility.SetDirty(catalog);
                 AssetDatabase.SaveAssets();
@@ -82,6 +83,29 @@ namespace Yahtzee.Editor
                 UiPrefabCatalog.InvalidateCache();
                 Debug.Log("[UiPrefabBuilder] Tutorial/Back/Nav rebuilt");
                 Selection.activeObject = catalog.btnModeTutorial;
+            }
+            finally
+            {
+                if (canvas != null)
+                    Object.DestroyImmediate(canvas.gameObject);
+            }
+        }
+
+        [MenuItem("Yahtzee/Prefabs/Mode Hub/Build Neutral Option Only")]
+        public static void BuildNeutralOptionOnly()
+        {
+            EnsureFolders();
+            var canvas = EnsureTempCanvas();
+            try
+            {
+                var catalog = LoadOrCreateCatalog();
+                catalog.btnModeNeutral = SaveControl(canvas.transform, "BtnModeNeutral", BuildModeNeutral);
+                EditorUtility.SetDirty(catalog);
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+                UiPrefabCatalog.InvalidateCache();
+                Debug.Log("[UiPrefabBuilder] BtnModeNeutral rebuilt");
+                Selection.activeObject = catalog.btnModeNeutral;
             }
             finally
             {
@@ -175,6 +199,7 @@ namespace Yahtzee.Editor
                 catalog.btnModeNavRow = SaveControl(canvas.transform, "BtnModeNavRow", BuildModeNavRow);
                 catalog.btnModeTutorial = SaveControl(canvas.transform, "BtnModeTutorial", BuildModeTutorial);
                 catalog.btnModeBackOutline = SaveControl(canvas.transform, "BtnModeBackOutline", BuildModeBackOutline);
+                catalog.btnModeNeutral = SaveControl(canvas.transform, "BtnModeNeutral", BuildModeNeutral);
 
                 catalog.scoreCell = SaveControl(canvas.transform, "ScoreCell", BuildScoreCell);
                 catalog.playerChip = SaveControl(canvas.transform, "PlayerChip", BuildPlayerChip);
@@ -696,6 +721,88 @@ namespace Yahtzee.Editor
             return root;
         }
 
+        /// <summary>Figma 82:371 neutral option — 335×80, cream face, 5px ledge, stretches width.</summary>
+        private static GameObject BuildModeNeutral()
+        {
+            const float w = 335f;
+            const float h = 80f;
+            const float radius = 22f;
+            const float border = 1f;
+
+            var root = new GameObject(
+                "BtnModeNeutral",
+                typeof(RectTransform),
+                typeof(Image),
+                typeof(Button),
+                typeof(LayoutElement));
+            var rt = root.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(w, h);
+            var le = root.GetComponent<LayoutElement>();
+            le.preferredHeight = h;
+            le.minHeight = h;
+            le.preferredWidth = -1f;
+            le.minWidth = -1f;
+            le.flexibleWidth = 1f;
+
+            var rootImg = root.GetComponent<Image>();
+            rootImg.sprite = UiFactory.SolidSprite;
+            rootImg.color = Color.clear;
+            rootImg.raycastTarget = true;
+
+            var depth = new GameObject("DepthLedge", typeof(RectTransform), typeof(Image));
+            depth.transform.SetParent(root.transform, false);
+            depth.transform.SetAsFirstSibling();
+            ModeHubFactory.ApplyDepthLedgeRect(depth.GetComponent<RectTransform>(), ModeHubFactory.NeutralDepthPx);
+            var dImg = depth.GetComponent<Image>();
+            dImg.sprite = UiFactory.SolidSprite;
+            dImg.color = ModeHubFactory.NeutralDepth;
+            dImg.raycastTarget = false;
+            UiFactory.EnsureRoundedImage(depth).Configure(radius, 335, 80, false);
+
+            var borderGo = new GameObject("Border", typeof(RectTransform), typeof(Image));
+            borderGo.transform.SetParent(root.transform, false);
+            var borderRt = borderGo.GetComponent<RectTransform>();
+            borderRt.anchorMin = Vector2.zero;
+            borderRt.anchorMax = Vector2.one;
+            borderRt.offsetMin = Vector2.zero;
+            borderRt.offsetMax = Vector2.zero;
+            var borderImg = borderGo.GetComponent<Image>();
+            borderImg.sprite = UiFactory.SolidSprite;
+            borderImg.color = ModeHubFactory.CardBorder;
+            borderImg.raycastTarget = false;
+            UiFactory.EnsureRoundedImage(borderGo).Configure(radius, 335, 80, false);
+
+            var face = new GameObject("Face", typeof(RectTransform), typeof(Image));
+            face.transform.SetParent(root.transform, false);
+            var fRt = face.GetComponent<RectTransform>();
+            fRt.anchorMin = Vector2.zero;
+            fRt.anchorMax = Vector2.one;
+            fRt.offsetMin = new Vector2(border, border);
+            fRt.offsetMax = new Vector2(-border, -border);
+            var fImg = face.GetComponent<Image>();
+            fImg.sprite = UiFactory.SolidSprite;
+            fImg.color = ModeHubFactory.NeutralFace;
+            fImg.raycastTarget = false;
+            UiFactory.EnsureRoundedImage(face).Configure(radius - border, 333, 78, false);
+
+            var label = UiFactory.CreateFigmaLabel(
+                face.transform, "Label", "2 игрока", 20f, FontWeight.SemiBold, ModeHubFactory.NeutralLabel,
+                TextAlignmentOptions.Center, 0.0781f);
+            label.fontSize = 20f;
+            label.enableWordWrapping = false;
+            label.lineSpacing = (30f / 20f - 1.15f) * 100f;
+            var lRt = label.rectTransform;
+            lRt.anchorMin = Vector2.zero;
+            lRt.anchorMax = Vector2.one;
+            lRt.offsetMin = Vector2.zero;
+            lRt.offsetMax = Vector2.zero;
+
+            var button = root.GetComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            ModeCardChrome.ApplyNeutral(button);
+            return root;
+        }
+
         /// <summary>Figma 75:150 «Лидеры» — 335×64 nav row, stretches width.</summary>
         private static GameObject BuildModeNavRow()
         {
@@ -902,6 +1009,10 @@ namespace Yahtzee.Editor
                     width = 335f;
                     height = 52f;
                     break;
+                case "BtnModeNeutral":
+                    width = 335f;
+                    height = 80f;
+                    break;
                 case "BtnModeNavRow":
                     width = 335f;
                     height = 64f;
@@ -996,7 +1107,7 @@ namespace Yahtzee.Editor
             {
                 // Mode cards stretch to parent width at runtime — never bake preferredWidth.
                 var stretchWidth = name is "BtnModeCardPrimary" or "BtnModeCardSecondary"
-                    or "BtnModeNavRow" or "BtnModeBackOutline";
+                    or "BtnModeNavRow" or "BtnModeBackOutline" or "BtnModeNeutral";
                 if (stretchWidth)
                 {
                     le.preferredWidth = -1f;

@@ -51,11 +51,27 @@ namespace Yahtzee.Network
         public int PlayerCount;
     }
 
+    public sealed class LocalPlayerLeft
+    {
+        public int Seat;
+        public string PlayerName;
+        public int NextSeat;
+        public bool MatchOver;
+    }
+
+    public sealed class LocalPlayerRejoined
+    {
+        public int Seat;
+        public string PlayerName;
+        public int NextSeat;
+    }
+
     public sealed class LocalHostFound
     {
         public string Name;
         public string Address;
         public int Port;
+        public bool InMatch;
     }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -84,7 +100,10 @@ namespace Yahtzee.Network
         public event Action<LocalDiceRolled> LocalDiceRolled;
         public event Action<LocalCategorySelected> LocalCategorySelected;
         public event Action<LocalPlayerJoined> LocalPlayerJoined;
+        public event Action<LocalPlayerLeft> LocalPlayerLeft;
+        public event Action<LocalPlayerRejoined> LocalPlayerRejoined;
         public event Action MatchStarted;
+        public event Action MatchAborted;
         public event Action<string> StatusChanged;
         public event Action<LocalHostFound> LocalHostDiscovered;
         public event Action<int, bool[]> LocalDiceHeld;
@@ -102,6 +121,9 @@ namespace Yahtzee.Network
         public string LocalAddress => string.Empty;
         public int[] CurrentDice => Array.Empty<int>();
         public Scorecard LocalSheet => SheetForSeat(0);
+
+        public bool IsSeatAbandoned(int seat) => false;
+        public bool HasAbandonedSeats => false;
 
         private readonly Scorecard[] _sheets = { new Scorecard(), new Scorecard(), new Scorecard(), new Scorecard() };
 
@@ -133,6 +155,16 @@ namespace Yahtzee.Network
         public string NameOf(int seat)
         {
             return GameText.Format("ui.common.player_n", seat + 1);
+        }
+
+        public string AddressOf(int seat)
+        {
+            return string.Empty;
+        }
+
+        public bool KickGuest(int seat)
+        {
+            return false;
         }
 
         public void StartLocalHost()
@@ -192,6 +224,8 @@ namespace Yahtzee.Network
         private readonly List<Peer> _peers = new List<Peer>();
         private readonly Scorecard[] _sheets = new Scorecard[MaxPlayers];
         private readonly string[] _names = new string[MaxPlayers];
+        private readonly string[] _addresses = new string[MaxPlayers];
+        private readonly bool[] _seatAbandoned = new bool[MaxPlayers];
         private readonly object _writeGate = new object();
         private readonly System.Random _random = new System.Random();
 
@@ -208,6 +242,7 @@ namespace Yahtzee.Network
         private int[] _dice = Array.Empty<int>();
         private bool _listening;
         private bool _started;
+        private string _pendingHostAddress = string.Empty;
 
         public static LocalNetworkManager Instance
         {
@@ -239,7 +274,10 @@ namespace Yahtzee.Network
         public event Action<LocalDiceRolled> LocalDiceRolled;
         public event Action<LocalCategorySelected> LocalCategorySelected;
         public event Action<LocalPlayerJoined> LocalPlayerJoined;
+        public event Action<LocalPlayerLeft> LocalPlayerLeft;
+        public event Action<LocalPlayerRejoined> LocalPlayerRejoined;
         public event Action MatchStarted;
+        public event Action MatchAborted;
         public event Action<string> StatusChanged;
         public event Action<LocalHostFound> LocalHostDiscovered;
         public event Action<int, bool[]> LocalDiceHeld;
@@ -251,7 +289,26 @@ namespace Yahtzee.Network
         public int TurnSeat => _turnSeat;
         public int PlayerCount => _playerCount;
         public int RollsLeft => _rollsLeft;
-        public bool IsLocalTurn => _started && _turnSeat == LocalSeat;
+        public bool IsLocalTurn => _started && _turnSeat == LocalSeat && !IsSeatAbandoned(LocalSeat);
+
+        public bool IsSeatAbandoned(int seat)
+        {
+            return seat >= 0 && seat < MaxPlayers && _seatAbandoned[seat];
+        }
+
+        public bool HasAbandonedSeats
+        {
+            get
+            {
+                for (var index = 0; index < _playerCount; index++)
+                {
+                    if (_seatAbandoned[index])
+                        return true;
+                }
+
+                return false;
+            }
+        }
         public string Status { get; private set; } = string.Empty;
         public LocalNetworkStatusKind StatusKind { get; private set; } = LocalNetworkStatusKind.Info;
         public string LocalAddress { get; private set; } = "127.0.0.1";
@@ -315,6 +372,14 @@ namespace Yahtzee.Network
             return _names[seat];
         }
 
+        public string AddressOf(int seat)
+        {
+            if (seat < 0 || seat >= _playerCount || string.IsNullOrWhiteSpace(_addresses[seat]))
+                return string.Empty;
+
+            return _addresses[seat];
+        }
+
         public void StartLocalHost()
         {
             if (!IsSupported)
@@ -331,6 +396,7 @@ namespace Yahtzee.Network
             _names[0] = DeviceName(GameText.Get("ui.common.host"));
             _started = false;
             LocalAddress = FindLocalAddress();
+            _addresses[0] = LocalAddress;
 #if UNITY_WEBGL && !UNITY_EDITOR
             SetStatus(GameText.Get("ui.local_network.web_unavailable"));
 #else
@@ -371,10 +437,60 @@ namespace Yahtzee.Network
             StopSession();
             IsHost = false;
             _started = false;
+            _pendingHostAddress = address;
+            _addresses[0] = address;
+            LocalAddress = FindLocalAddress();
 #if UNITY_WEBGL && !UNITY_EDITOR
             SetStatus(GameText.Get("ui.local_network.web_unavailable"));
 #else
             ThreadPool.QueueUserWorkItem(_ => ConnectLoop(address));
+#endif
+        }
+
+        public bool KickGuest(int seat)
+        {
+            if (!IsHost || _started || seat <= 0 || seat >= _playerCount)
+                return false;
+
+#if !(UNITY_WEBGL && !UNITY_EDITOR)
+            Peer target = null;
+            for (var index = 0; index < _peers.Count; index++)
+            {
+                if (_peers[index] != null && _peers[index].Seat == seat)
+                {
+                    target = _peers[index];
+                    break;
+                }
+            }
+
+            if (target == null)
+                return false;
+
+            _peers.Remove(target);
+            target.Seat = -1;
+            try
+            {
+                target.Client?.Close();
+            }
+            catch (Exception)
+            {
+                // Peer already disconnected.
+            }
+
+            CompactLobbyAfterKick(seat);
+            Broadcast(new WireMessage
+            {
+                kind = "joined",
+                seat = -1,
+                name = string.Empty,
+                count = _playerCount,
+                players = SnapshotPlayers()
+            });
+            SetStatus(GameText.Format("ui.local_network.room_count_short", _playerCount, MaxPlayers), LocalNetworkStatusKind.RoomOpen);
+            RaiseJoined(0, NameOf(0), _playerCount);
+            return true;
+#else
+            return false;
 #endif
         }
 
@@ -387,7 +503,10 @@ namespace Yahtzee.Network
             }
 
             for (var index = 0; index < MaxPlayers; index++)
+            {
                 _sheets[index].Reset();
+                _seatAbandoned[index] = false;
+            }
 
             _dice = Array.Empty<int>();
             _turnSeat = 0;
@@ -491,6 +610,14 @@ namespace Yahtzee.Network
             _turnSeat = 0;
             _rollsLeft = 0;
             _dice = Array.Empty<int>();
+            _pendingHostAddress = string.Empty;
+            for (var index = 0; index < MaxPlayers; index++)
+            {
+                _names[index] = null;
+                _addresses[index] = null;
+                _seatAbandoned[index] = false;
+            }
+
             CloseSockets();
         }
 
@@ -538,43 +665,40 @@ namespace Yahtzee.Network
 
         private void AdoptGuest(TcpClient client)
         {
-            if (_started || _playerCount >= MaxPlayers)
+            if (_started)
+            {
+                if (!HasAbandonedSeats)
+                {
+                    client.Close();
+                    SetStatus(GameText.Get("ui.local_network.match_already"));
+                    return;
+                }
+
+                // Seat is assigned on hello — reclaim an abandoned place for reconnect.
+                var pending = OpenPeer(client, -1);
+                pending.Address = PeerAddress(client);
+                pending.Welcomed = false;
+                _peers.Add(pending);
+                ThreadPool.QueueUserWorkItem(_ => ReadLoop(pending));
+                return;
+            }
+
+            if (_playerCount >= MaxPlayers)
             {
                 client.Close();
-                SetStatus(GameText.Get(_started ? "ui.local_network.match_already" : "ui.local_network.room_full"));
+                SetStatus(GameText.Get("ui.local_network.room_full"));
                 return;
             }
 
             var seat = _playerCount;
             var peer = OpenPeer(client, seat);
-            peer.Welcomed = true;
+            peer.Address = PeerAddress(client);
+            peer.Welcomed = false;
             _peers.Add(peer);
             _playerCount++;
-            var guestName = GameText.Format("ui.common.player_n", seat + 1);
-            _names[seat] = guestName;
-            var playerCount = _playerCount;
+            _names[seat] = GameText.Format("ui.common.player_n", seat + 1);
+            _addresses[seat] = peer.Address;
             ThreadPool.QueueUserWorkItem(_ => ReadLoop(peer));
-            Send(peer.Writer, new WireMessage
-            {
-                kind = "welcome",
-                seat = seat,
-                name = guestName,
-                count = playerCount,
-                players = SnapshotPlayers()
-            });
-            Broadcast(new WireMessage
-            {
-                kind = "joined",
-                seat = seat,
-                name = guestName,
-                count = playerCount,
-                players = SnapshotPlayers()
-            });
-            Post(() =>
-            {
-                SetStatus(GameText.Format("ui.local_network.joined_count", _names[seat], playerCount));
-                RaiseJoined(seat, _names[seat], playerCount);
-            });
         }
 
         private void CompleteJoin(TcpClient client)
@@ -586,11 +710,13 @@ namespace Yahtzee.Network
             {
                 Client = client,
                 Writer = _serverWriter,
-                Seat = -1
+                Seat = -1,
+                Address = _pendingHostAddress
             };
+            if (!string.IsNullOrWhiteSpace(_pendingHostAddress))
+                _addresses[0] = _pendingHostAddress;
             ThreadPool.QueueUserWorkItem(_ => ReadLoop(peer));
             Send(_serverWriter, new WireMessage { kind = "hello", name = DeviceName(GameText.Get("ui.common.guest")) });
-            SetStatus(GameText.Get("ui.local_network.connected_wait_seat"));
         }
 
         private void ReadLoop(Peer peer)
@@ -664,7 +790,11 @@ namespace Yahtzee.Network
                     LocalSeat = message.seat;
                     _playerCount = message.count > 0 ? message.count : 1;
                     ApplyRoster(message.players);
-                    SetStatus(GameText.Format("ui.local_network.in_room_seat", LocalSeat + 1, _playerCount), LocalNetworkStatusKind.InRoom);
+                    if (string.IsNullOrWhiteSpace(_addresses[LocalSeat]))
+                        _addresses[LocalSeat] = LocalAddress;
+                    if (string.IsNullOrWhiteSpace(_addresses[0]) && !string.IsNullOrWhiteSpace(_pendingHostAddress))
+                        _addresses[0] = _pendingHostAddress;
+                    SetStatus(GameText.Get("ui.local_network.waiting_host_short"), LocalNetworkStatusKind.InRoom);
                     RaiseJoined(LocalSeat, NameOf(LocalSeat), _playerCount);
                     break;
                 case "joined":
@@ -672,7 +802,10 @@ namespace Yahtzee.Network
                     ApplyRoster(message.players);
                     if (message.seat >= 0 && message.seat < MaxPlayers && !string.IsNullOrWhiteSpace(message.name))
                         _names[message.seat] = message.name;
-                    RaiseJoined(message.seat, NameOf(message.seat), _playerCount);
+                    RaiseJoined(
+                        message.seat >= 0 ? message.seat : LocalSeat,
+                        message.seat >= 0 ? NameOf(message.seat) : NameOf(LocalSeat),
+                        _playerCount);
                     break;
                 case "start":
                     ApplyRoster(message.players);
@@ -698,6 +831,19 @@ namespace Yahtzee.Network
                 case "scored":
                     ApplyRemoteScore(message);
                     break;
+                case "left":
+                    ApplyRemoteLeft(message);
+                    break;
+                case "rejoin":
+                    ApplyRemoteRejoin(message);
+                    break;
+                case "resume":
+                    ApplyResume(message);
+                    break;
+                case "reject":
+                    SetStatus(GameText.Get("ui.local_network.reconnect_denied"));
+                    StopSession();
+                    break;
                 case "turn":
                     _dice = Array.Empty<int>();
                     _turnSeat = message.next;
@@ -716,15 +862,36 @@ namespace Yahtzee.Network
 
         private void WelcomeGuest(Peer peer, string requestedName)
         {
-            if (peer == null || peer.Seat < 0 || peer.Seat >= MaxPlayers)
+            if (peer == null)
+                return;
+
+            if (_started && peer.Seat < 0)
+            {
+                ResumeAbandonedSeat(peer, requestedName);
+                return;
+            }
+
+            if (peer.Seat < 0 || peer.Seat >= MaxPlayers)
                 return;
 
             if (!string.IsNullOrWhiteSpace(requestedName))
-                _names[peer.Seat] = requestedName.Trim();
+                _names[peer.Seat] = SanitizeName(requestedName, GameText.Format("ui.common.player_n", peer.Seat + 1));
+
+            if (string.IsNullOrWhiteSpace(_addresses[peer.Seat]))
+                _addresses[peer.Seat] = peer.Address ?? PeerAddress(peer.Client);
 
             if (peer.Welcomed)
             {
-                SetStatus(GameText.Format("ui.local_network.joined_count", _names[peer.Seat], _playerCount));
+                Broadcast(new WireMessage
+                {
+                    kind = "joined",
+                    seat = peer.Seat,
+                    name = _names[peer.Seat],
+                    count = _playerCount,
+                    players = SnapshotPlayers()
+                });
+                SetStatus(GameText.Format("ui.local_network.room_count_short", _playerCount, MaxPlayers), LocalNetworkStatusKind.RoomOpen);
+                RaiseJoined(peer.Seat, _names[peer.Seat], _playerCount);
                 return;
             }
 
@@ -745,13 +912,155 @@ namespace Yahtzee.Network
                 count = _playerCount,
                 players = SnapshotPlayers()
             });
-            SetStatus(GameText.Format("ui.local_network.joined_count", _names[peer.Seat], _playerCount));
+            SetStatus(GameText.Format("ui.local_network.room_count_short", _playerCount, MaxPlayers), LocalNetworkStatusKind.RoomOpen);
             RaiseJoined(peer.Seat, _names[peer.Seat], _playerCount);
+        }
+
+        private void ResumeAbandonedSeat(Peer peer, string requestedName)
+        {
+            var seat = FindAbandonedSeat(requestedName);
+            if (seat < 0)
+            {
+                Send(peer.Writer, new WireMessage { kind = "reject" });
+                _peers.Remove(peer);
+                try
+                {
+                    peer.Client?.Close();
+                }
+                catch (Exception)
+                {
+                    // Already closed.
+                }
+
+                SetStatus(GameText.Get("ui.local_network.reconnect_denied"));
+                return;
+            }
+
+            peer.Seat = seat;
+            peer.Welcomed = true;
+            _seatAbandoned[seat] = false;
+            if (!string.IsNullOrWhiteSpace(requestedName))
+                _names[seat] = SanitizeName(requestedName, NameOf(seat));
+            _addresses[seat] = peer.Address ?? PeerAddress(peer.Client) ?? _addresses[seat];
+
+            Send(peer.Writer, BuildResumeMessage(seat));
+            Broadcast(new WireMessage
+            {
+                kind = "rejoin",
+                seat = seat,
+                name = NameOf(seat),
+                next = _turnSeat,
+                rollsLeft = _rollsLeft,
+                count = _playerCount,
+                players = SnapshotPlayers(),
+                abandoned = SnapshotAbandoned()
+            });
+
+            SetStatus(GameText.Format("ui.local_network.player_rejoined", NameOf(seat)));
+            LocalPlayerRejoined?.Invoke(new LocalPlayerRejoined
+            {
+                Seat = seat,
+                PlayerName = NameOf(seat),
+                NextSeat = _turnSeat
+            });
+        }
+
+        private int FindAbandonedSeat(string preferredName)
+        {
+            if (!string.IsNullOrWhiteSpace(preferredName))
+            {
+                var want = preferredName.Trim();
+                for (var index = 0; index < _playerCount; index++)
+                {
+                    if (!_seatAbandoned[index])
+                        continue;
+
+                    if (string.Equals(NameOf(index), want, StringComparison.OrdinalIgnoreCase))
+                        return index;
+                }
+            }
+
+            for (var index = 1; index < _playerCount; index++)
+            {
+                if (_seatAbandoned[index])
+                    return index;
+            }
+
+            return -1;
+        }
+
+        private WireMessage BuildResumeMessage(int seat)
+        {
+            return new WireMessage
+            {
+                kind = "resume",
+                seat = seat,
+                name = NameOf(seat),
+                next = _turnSeat,
+                rollsLeft = _rollsLeft,
+                dice = CurrentDice,
+                count = _playerCount,
+                players = SnapshotPlayers(),
+                sheets = SnapshotSheets(),
+                abandoned = SnapshotAbandoned()
+            };
+        }
+
+        private void ApplyResume(WireMessage message)
+        {
+            if (message == null)
+                return;
+
+            LocalSeat = message.seat;
+            _playerCount = message.count > 0 ? message.count : _playerCount;
+            ApplyRoster(message.players);
+            ApplySheets(message.sheets);
+            ApplyAbandoned(message.abandoned);
+            _seatAbandoned[LocalSeat] = false;
+            _dice = message.dice ?? Array.Empty<int>();
+            _turnSeat = message.next;
+            _rollsLeft = message.rollsLeft > 0
+                ? message.rollsLeft
+                : _turnSeat >= 0 ? YahtzeeConfig.Current.RollsPerTurn : 0;
+            _started = true;
+            _sessionId++;
+            SetStatus(GameText.Get("ui.local_network.reconnected"), LocalNetworkStatusKind.InRoom);
+            MatchStarted?.Invoke();
+            LocalCategorySelected?.Invoke(new LocalCategorySelected
+            {
+                Seat = -1,
+                PlayerName = NameOf(LocalSeat),
+                Category = YahtzeeCategory.Chance,
+                Score = 0,
+                NextSeat = _turnSeat
+            });
+        }
+
+        private void ApplyRemoteRejoin(WireMessage message)
+        {
+            if (message == null)
+                return;
+
+            var seat = message.seat;
+            if (seat >= 0 && seat < MaxPlayers)
+                _seatAbandoned[seat] = false;
+
+            ApplyRoster(message.players);
+            ApplyAbandoned(message.abandoned);
+            if (seat >= 0 && seat < MaxPlayers && !string.IsNullOrWhiteSpace(message.name))
+                _names[seat] = message.name;
+
+            LocalPlayerRejoined?.Invoke(new LocalPlayerRejoined
+            {
+                Seat = seat,
+                PlayerName = !string.IsNullOrWhiteSpace(message.name) ? message.name : NameOf(seat),
+                NextSeat = message.next >= 0 ? message.next : _turnSeat
+            });
         }
 
         private void ApplyHold(int seat, bool[] keep)
         {
-            if (!_started || seat != _turnSeat || _dice == null || _dice.Length != DiceGameEngine.DiceCount)
+            if (!_started || seat != _turnSeat || IsSeatAbandoned(seat) || _dice == null || _dice.Length != DiceGameEngine.DiceCount)
                 return;
 
             if (_rollsLeft >= YahtzeeConfig.Current.RollsPerTurn)
@@ -775,7 +1084,7 @@ namespace Yahtzee.Network
 
         private void ApplyRoll(int seat, bool[] keep)
         {
-            if (!_started || seat != _turnSeat || _rollsLeft <= 0)
+            if (!_started || seat != _turnSeat || IsSeatAbandoned(seat) || _rollsLeft <= 0)
                 return;
 
             var count = DiceGameEngine.DiceCount;
@@ -820,7 +1129,7 @@ namespace Yahtzee.Network
 
         private bool ApplyScore(int seat, YahtzeeCategory category)
         {
-            if (!_started || seat != _turnSeat || _dice == null || _dice.Length != DiceGameEngine.DiceCount)
+            if (!_started || seat != _turnSeat || IsSeatAbandoned(seat) || _dice == null || _dice.Length != DiceGameEngine.DiceCount)
                 return false;
 
             var score = DiceGameEngine.CalculateScore(category, _dice, _sheets[seat]);
@@ -883,7 +1192,10 @@ namespace Yahtzee.Network
         private void BeginMirror(int turn, int rollsLeft)
         {
             for (var index = 0; index < MaxPlayers; index++)
+            {
                 _sheets[index].Reset();
+                _seatAbandoned[index] = false;
+            }
 
             _dice = Array.Empty<int>();
             _turnSeat = turn;
@@ -893,10 +1205,74 @@ namespace Yahtzee.Network
             SetStatus(GameText.Get("ui.local_network.match_started"));
         }
 
+        private void ApplyRemoteLeft(WireMessage message)
+        {
+            if (message == null)
+                return;
+
+            var seat = message.seat;
+            if (seat >= 0 && seat < MaxPlayers)
+                _seatAbandoned[seat] = true;
+
+            _dice = Array.Empty<int>();
+            _turnSeat = message.next;
+            _rollsLeft = message.rollsLeft > 0
+                ? message.rollsLeft
+                : _turnSeat >= 0 ? YahtzeeConfig.Current.RollsPerTurn : 0;
+
+            var name = !string.IsNullOrWhiteSpace(message.name) ? message.name : NameOf(seat);
+            var matchOver = _turnSeat < 0 || EveryoneFinished();
+            if (matchOver)
+            {
+                _turnSeat = -1;
+                _rollsLeft = 0;
+                SetStatus(GameText.Get("ui.local_network.match_over"));
+            }
+
+            RaisePlayerLeft(seat, name, _turnSeat, matchOver);
+            LocalCategorySelected?.Invoke(new LocalCategorySelected
+            {
+                Seat = -1,
+                PlayerName = name,
+                Category = YahtzeeCategory.Chance,
+                Score = 0,
+                NextSeat = _turnSeat
+            });
+        }
+
+        private void CompactLobbyAfterKick(int removedSeat)
+        {
+            for (var index = removedSeat; index < _playerCount - 1; index++)
+            {
+                _names[index] = _names[index + 1];
+                _addresses[index] = _addresses[index + 1];
+            }
+
+            _names[_playerCount - 1] = null;
+            _addresses[_playerCount - 1] = null;
+            _playerCount = Math.Max(1, _playerCount - 1);
+
+            for (var index = 0; index < _peers.Count; index++)
+            {
+                var peer = _peers[index];
+                if (peer == null)
+                    continue;
+
+                if (peer.Seat > removedSeat)
+                    peer.Seat--;
+            }
+        }
+
         private void ApplyRoster(WirePlayer[] players)
         {
             if (players == null)
                 return;
+
+            for (var index = 0; index < MaxPlayers; index++)
+            {
+                _names[index] = null;
+                _addresses[index] = null;
+            }
 
             var count = 0;
             for (var index = 0; index < players.Length && index < MaxPlayers; index++)
@@ -907,6 +1283,9 @@ namespace Yahtzee.Network
 
                 if (!string.IsNullOrWhiteSpace(player.name))
                     _names[player.seat] = player.name;
+
+                if (!string.IsNullOrWhiteSpace(player.address))
+                    _addresses[player.seat] = player.address.Trim();
 
                 if (player.seat + 1 > count)
                     count = player.seat + 1;
@@ -925,11 +1304,67 @@ namespace Yahtzee.Network
                 {
                     seat = index,
                     name = NameOf(index),
+                    address = AddressOf(index),
                     score = _sheets[index].GetTotalScore()
                 };
             }
 
             return players;
+        }
+
+        private WireSheet[] SnapshotSheets()
+        {
+            var sheets = new WireSheet[_playerCount];
+            for (var index = 0; index < _playerCount; index++)
+            {
+                sheets[index] = new WireSheet
+                {
+                    seat = index,
+                    scores = _sheets[index].SnapshotScores(),
+                    yahtzeeBonus = _sheets[index].YahtzeeBonusCount
+                };
+            }
+
+            return sheets;
+        }
+
+        private void ApplySheets(WireSheet[] sheets)
+        {
+            if (sheets == null)
+                return;
+
+            for (var index = 0; index < sheets.Length; index++)
+            {
+                var sheet = sheets[index];
+                if (sheet == null)
+                    continue;
+
+                var seat = sheet.seat >= 0 && sheet.seat < MaxPlayers ? sheet.seat : index;
+                if (seat < 0 || seat >= MaxPlayers)
+                    continue;
+
+                _sheets[seat].ApplySnapshot(sheet.scores, sheet.yahtzeeBonus);
+            }
+        }
+
+        private bool[] SnapshotAbandoned()
+        {
+            var flags = new bool[_playerCount];
+            for (var index = 0; index < _playerCount; index++)
+                flags[index] = _seatAbandoned[index];
+            return flags;
+        }
+
+        private void ApplyAbandoned(bool[] flags)
+        {
+            for (var index = 0; index < MaxPlayers; index++)
+                _seatAbandoned[index] = false;
+
+            if (flags == null)
+                return;
+
+            for (var index = 0; index < flags.Length && index < MaxPlayers; index++)
+                _seatAbandoned[index] = flags[index];
         }
 
         private void RaiseJoined(int seat, string playerName, int count)
@@ -946,6 +1381,9 @@ namespace Yahtzee.Network
         {
             for (var index = 0; index < _playerCount; index++)
             {
+                if (_seatAbandoned[index])
+                    continue;
+
                 if (!_sheets[index].IsFullyCompleted())
                     return false;
             }
@@ -958,6 +1396,9 @@ namespace Yahtzee.Network
             for (var step = 1; step <= _playerCount; step++)
             {
                 var seat = (from + step) % _playerCount;
+                if (_seatAbandoned[seat])
+                    continue;
+
                 if (!_sheets[seat].IsFullyCompleted())
                     return seat;
             }
@@ -982,35 +1423,84 @@ namespace Yahtzee.Network
 
             if (!IsHost)
             {
+                var wasMatch = _started;
                 _started = false;
                 SetStatus(GameText.Get("ui.local_network.room_closed"));
+                if (wasMatch)
+                    MatchAborted?.Invoke();
                 return;
             }
 
-            if (peer.Seat < 0 || peer.Seat >= _playerCount)
+            if (peer.Seat < 0)
                 return;
 
+            if (peer.Seat >= _playerCount)
+                return;
+
+            if (_started)
+            {
+                AbandonSeat(peer.Seat);
+                return;
+            }
+
             SetStatus(GameText.Format("ui.local_network.player_left", NameOf(peer.Seat)));
-            if (_started && _turnSeat == peer.Seat)
+        }
+
+        private void AbandonSeat(int seat)
+        {
+            if (seat < 0 || seat >= _playerCount || _seatAbandoned[seat])
+                return;
+
+            _seatAbandoned[seat] = true;
+            var name = NameOf(seat);
+            var matchOver = EveryoneFinished();
+            var turnChanged = _turnSeat == seat || matchOver;
+
+            if (turnChanged)
             {
                 _dice = Array.Empty<int>();
-                _turnSeat = NextOpenSeat(peer.Seat);
+                _turnSeat = matchOver ? -1 : NextOpenSeat(seat);
                 _rollsLeft = _turnSeat >= 0 ? YahtzeeConfig.Current.RollsPerTurn : 0;
-                Broadcast(new WireMessage
-                {
-                    kind = "turn",
-                    next = _turnSeat,
-                    rollsLeft = _rollsLeft
-                });
+            }
+
+            Broadcast(new WireMessage
+            {
+                kind = "left",
+                seat = seat,
+                name = name,
+                next = _turnSeat,
+                rollsLeft = _rollsLeft,
+                count = _playerCount
+            });
+
+            SetStatus(GameText.Format("ui.local_network.player_left", name));
+            RaisePlayerLeft(seat, name, _turnSeat, matchOver);
+
+            if (turnChanged)
+            {
                 LocalCategorySelected?.Invoke(new LocalCategorySelected
                 {
                     Seat = -1,
-                    PlayerName = NameOf(peer.Seat),
+                    PlayerName = name,
                     Category = YahtzeeCategory.Chance,
                     Score = 0,
                     NextSeat = _turnSeat
                 });
             }
+
+            if (matchOver)
+                SetStatus(GameText.Get("ui.local_network.match_over"));
+        }
+
+        private void RaisePlayerLeft(int seat, string playerName, int nextSeat, bool matchOver)
+        {
+            LocalPlayerLeft?.Invoke(new LocalPlayerLeft
+            {
+                Seat = seat,
+                PlayerName = playerName ?? string.Empty,
+                NextSeat = nextSeat,
+                MatchOver = matchOver
+            });
         }
 
         private void Broadcast(WireMessage message)
@@ -1104,8 +1594,13 @@ namespace Yahtzee.Network
                     if (!text.StartsWith("YAHTZEE?", StringComparison.Ordinal))
                         continue;
 
+                    // In-match rooms appear only while at least one seat can be reclaimed.
+                    if (_started && !HasAbandonedSeats)
+                        continue;
+
                     var safeName = (_names[0] ?? GameText.Get("ui.common.host")).Replace("|", " ");
-                    var payload = "YAHTZEE|" + safeName + "|" + LocalAddress + "|" + Port;
+                    // |1 = match in progress (Reconnect); |0 = open lobby.
+                    var payload = "YAHTZEE|" + safeName + "|" + LocalAddress + "|" + Port + "|" + (_started ? "1" : "0");
                     var response = Encoding.UTF8.GetBytes(payload);
                     beacon.Send(response, response.Length, remote);
                 }
@@ -1202,11 +1697,15 @@ namespace Yahtzee.Network
             if (!int.TryParse(parts[3], out var port))
                 port = YahtzeeConfig.Current.LocalTablePort;
 
+            var inMatch = parts.Length >= 5
+                && (parts[4] == "1" || parts[4].Equals("true", StringComparison.OrdinalIgnoreCase));
+
             found = new LocalHostFound
             {
                 Name = string.IsNullOrWhiteSpace(parts[1]) ? GameText.Get("ui.lobby.room_default") : parts[1].Trim(),
                 Address = address,
-                Port = port
+                Port = port,
+                InMatch = inMatch
             };
             return true;
         }
@@ -1303,12 +1802,40 @@ namespace Yahtzee.Network
 
         private static string DeviceName(string fallback)
         {
+            var nickname = PlayerPrefs.GetString("yahtzee.local.nickname", string.Empty);
+            if (!string.IsNullOrWhiteSpace(nickname))
+                return SanitizeName(nickname, fallback);
+
             var name = SystemInfo.deviceName;
             if (string.IsNullOrWhiteSpace(name))
                 return fallback;
 
-            name = name.Trim();
+            return SanitizeName(name, fallback);
+        }
+
+        private static string SanitizeName(string value, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return fallback;
+
+            var name = value.Trim().Replace("|", " ");
             return name.Length > 18 ? name.Substring(0, 18) : name;
+        }
+
+        private static string PeerAddress(TcpClient client)
+        {
+            if (client == null)
+                return string.Empty;
+
+            try
+            {
+                var endpoint = client.Client.RemoteEndPoint as IPEndPoint;
+                return endpoint != null ? endpoint.Address.ToString() : string.Empty;
+            }
+            catch (Exception)
+            {
+                return string.Empty;
+            }
         }
 
         private static string FindLocalAddress()
@@ -1350,6 +1877,7 @@ namespace Yahtzee.Network
             public StreamWriter Writer;
             public int Seat;
             public bool Welcomed;
+            public string Address;
         }
 
         private sealed class WireMessage
@@ -1365,13 +1893,23 @@ namespace Yahtzee.Network
             public int count;
             public bool[] keep;
             public WirePlayer[] players;
+            public WireSheet[] sheets;
+            public bool[] abandoned;
         }
 
         private sealed class WirePlayer
         {
             public int seat;
             public string name;
+            public string address;
             public int score;
+        }
+
+        private sealed class WireSheet
+        {
+            public int seat;
+            public int[] scores;
+            public int yahtzeeBonus;
         }
     }
 #endif

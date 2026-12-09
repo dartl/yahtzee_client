@@ -25,6 +25,12 @@ namespace Yahtzee.UI
 
         private void HandleLocaleChanged()
         {
+            InvalidateBuilt();
+        }
+
+        /// <summary>Drop cached hub so the next Prewarm/Show rebuilds with current chrome.</summary>
+        public void InvalidateBuilt()
+        {
             _built = false;
             if (isActiveAndEnabled)
                 _rebuildQueued = true;
@@ -39,9 +45,20 @@ namespace Yahtzee.UI
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
             if (!_built)
-                _rebuildQueued = true;
+                Prewarm();
 
             UiMotion.PopIn(transform);
+        }
+
+        /// <summary>Build the hub off the click path so Online Mode opens immediately.</summary>
+        public void Prewarm()
+        {
+            if (_built || _rebuildGuard)
+                return;
+
+            Rebuild();
+            _built = true;
+            _rebuildQueued = false;
         }
 
         private void LateUpdate()
@@ -53,8 +70,7 @@ namespace Yahtzee.UI
             if (!isActiveAndEnabled || _built)
                 return;
 
-            Rebuild();
-            _built = true;
+            Prewarm();
         }
 
         private void Rebuild()
@@ -83,7 +99,9 @@ namespace Yahtzee.UI
                 OpenTutorial,
                 ReturnToMenu);
 
-            Wire(ModeHubFactory.AddPrimaryCard(shell.Content, new ModeHubFactory.ModeCardSpec
+            var stack = ModeHubFactory.BeginCardStack(shell.Content);
+
+            Wire(ModeHubFactory.AddPrimaryCard(stack, new ModeHubFactory.ModeCardSpec
             {
                 Title = GameText.Get("ui.mode_hub.quick_title"),
                 Description = GameText.Get("ui.mode_hub.quick_desc"),
@@ -95,8 +113,6 @@ namespace Yahtzee.UI
                 TitleTracking = 0.1758f,
                 DescTracking = 0.0137f
             }), () => OpenQueue(false));
-
-            var stack = ModeHubFactory.BeginCardStack(shell.Content);
 
             Wire(ModeHubFactory.AddSecondaryCard(stack, new ModeHubFactory.ModeCardSpec
             {

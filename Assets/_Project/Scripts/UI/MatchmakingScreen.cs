@@ -22,6 +22,13 @@ namespace Yahtzee.UI
             EnsureController().PrepareTournament();
         }
 
+        /// <summary>Warm matchmaking chrome off the Online hub click path.</summary>
+        public void Prewarm()
+        {
+            UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
+            EnsureController().Prewarm();
+        }
+
         public override void Show()
         {
             UiFactory.EnsureScreenFillsCanvas((RectTransform)transform);
@@ -30,13 +37,13 @@ namespace Yahtzee.UI
             EnsureController().StartQueueSearch();
         }
 
-        public override void Hide()
+        public override void Hide(bool sanitizeRegistry = true)
         {
             var controller = GetComponent<MatchmakingControllerUI>();
             if (controller != null && controller != this)
                 controller.StopSearch();
 
-            base.Hide();
+            base.Hide(sanitizeRegistry);
         }
 
         private MatchmakingControllerUI EnsureController()

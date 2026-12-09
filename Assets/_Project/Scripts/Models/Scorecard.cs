@@ -74,6 +74,35 @@ namespace Yahtzee.Models
             YahtzeeBonusCount = Math.Clamp(count, 0, MaxYahtzeeBonuses);
         }
 
+        /// <summary>Restore a sheet snapshot without dice validation (local Wi-Fi resume).</summary>
+        public void ApplySnapshot(int[] categoryScores, int yahtzeeBonusCount)
+        {
+            Reset();
+            if (categoryScores != null)
+            {
+                for (var index = 0; index < AllCategories.Length && index < categoryScores.Length; index++)
+                {
+                    var value = categoryScores[index];
+                    if (value >= 0)
+                        Scores[AllCategories[index]] = value;
+                }
+            }
+
+            SetYahtzeeBonusCount(yahtzeeBonusCount);
+        }
+
+        public int[] SnapshotScores()
+        {
+            var values = new int[AllCategories.Length];
+            for (var index = 0; index < AllCategories.Length; index++)
+            {
+                var score = Scores[AllCategories[index]];
+                values[index] = score.HasValue ? score.Value : -1;
+            }
+
+            return values;
+        }
+
         public int GetUpperSectionScore()
         {
             return SumFilled(UpperCategories);

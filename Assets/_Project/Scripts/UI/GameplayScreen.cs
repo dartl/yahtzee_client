@@ -140,8 +140,7 @@ namespace Yahtzee.UI
         private int _seenBluetoothSession = -1;
         private bool _handoffReturnsToMenu;
         private GameObject _handoffRoot;
-        private TextMeshProUGUI _handoffLabel;
-        private TextMeshProUGUI _handoffButtonLabel;
+        private TurnHandoffModal _handoffModal;
         private GameObject _decisionRoot;
         private TextMeshProUGUI _decisionLabel;
         private GameObject _absenceRoot;
@@ -252,6 +251,7 @@ namespace Yahtzee.UI
                 EnsurePilotScoreRows();
                 StyleRollButtonChrome();
                 StripLegacyUiText(transform);
+                WireGameplayButtons();
                 _figmaGameV1 = true;
                 return;
             }
@@ -526,6 +526,7 @@ namespace Yahtzee.UI
             StripLegacyUiText(transform);
             StyleOpaqueHudPanels();
             EnsurePilotScoreRows();
+            WireGameplayButtons();
             _pilotVisualV2 = true;
             _pilotVisualV3 = true;
             _figmaGameV1 = true;
@@ -661,34 +662,44 @@ namespace Yahtzee.UI
 
         private void OnRectTransformDimensionsChange()
         {
-            // Never rebuild UI/layout here — setting anchors/offsets re-enters this callback.
-            if (_layoutGuard || _sheetRect == null)
+            // Menu / other screens: this component is inactive — never queue gameplay work.
+            if (!isActiveAndEnabled || _layoutGuard || _sheetRect == null)
                 return;
 
             var landscape = Screen.width > Screen.height;
             if (landscape != _layoutLandscape)
                 _layoutQueued = true;
-            else if (isActiveAndEnabled)
+            else
                 _zonesQueued = true;
         }
 
         private void LateUpdate()
         {
+            // Hard gate: no dice-zone / page-fill work while GameplayScreen is hidden.
+            if (!isActiveAndEnabled)
+            {
+                _layoutQueued = false;
+                _zonesQueued = false;
+                return;
+            }
+
             if (_layoutQueued)
             {
                 _layoutQueued = false;
                 _zonesQueued = false;
                 ApplyPlatformLayout();
-                if (isActiveAndEnabled)
-                    FrameDiceZone(reapplyCamera: true);
+                FrameDiceZone(reapplyCamera: true);
                 return;
             }
 
-            if (!_zonesQueued || !isActiveAndEnabled)
+            if (!_zonesQueued)
                 return;
 
             _zonesQueued = false;
             SyncBoardPlayZones();
+            // Keep page-paper bands in sync with the tray hole. Skipping this on Game-view /
+            // editor window drags left a stale PageFillTop and looked like a thick gray bar.
+            SyncGameplayPageFills();
         }
 
         private void ApplyPlatformLayout()
@@ -1145,8 +1156,12 @@ namespace Yahtzee.UI
             }
 
             // CoverTable fills the frustum with the table mesh; keep it flat white like Figma Page 2.
-            TableBoxSkinApplier.ApplySaved(null);
-            NeonVisualBootstrap.Ensure();
+            // Edit mode: skip skin rebuild (Destroy/CreatePrimitive) — camera clear is enough.
+            if (Application.isPlaying)
+            {
+                TableBoxSkinApplier.ApplySaved(null);
+                NeonVisualBootstrap.Ensure();
+            }
         }
 
         /// <summary>
@@ -1172,11 +1187,9 @@ namespace Yahtzee.UI
 
             if (!TryGetTrayPageHoleLocal(root, out var holeMinX, out var holeMinY, out var holeMaxX, out var holeMaxY))
             {
-                PlacePageFillBand(_pageFillTop, rect.xMin, rect.yMin, rect.xMax, rect.yMax);
-                PlacePageFillBand(_pageFillBottom, 0f, 0f, 0f, 0f);
-                PlacePageFillBand(_pageFillLeft, 0f, 0f, 0f, 0f);
-                PlacePageFillBand(_pageFillRight, 0f, 0f, 0f, 0f);
-                PlacePageFillBand(_pageFillFade, 0f, 0f, 0f, 0f);
+                // Mid-resize / camera flicker can briefly lose the tray. Never paint a
+                // full-screen paper slab — that flashed as a thick gray bar at the top.
+                HideGameplayPageFills();
                 return;
             }
 
@@ -1203,6 +1216,10 @@ namespace Yahtzee.UI
 
             TryGetSheetLocalY(root, out var sheetBottom, out var sheetTop);
             var topSolidMin = Mathf.Max(holeMaxY, sheetTop);
+            // Guard against a collapsed hole during editor window drag (would make PageFillTop huge).
+            var maxTopBand = Mathf.Max(UiFactory.PilotPx(120f), rect.height * 0.28f);
+            if (rect.yMax - topSolidMin > maxTopBand)
+                topSolidMin = rect.yMax - maxTopBand;
             PlacePageFillBand(_pageFillTop, rect.xMin, topSolidMin, rect.xMax, rect.yMax);
 
             // Short fade under the scorecard — only a tip into the tray, not a tall wash.
@@ -1415,6 +1432,20 @@ namespace Yahtzee.UI
             _pageFillRight = EnsurePageFillBand("PageFillRight", 4);
         }
 
+        private void HideGameplayPageFills()
+        {
+            if (_pageFillTop != null)
+                _pageFillTop.gameObject.SetActive(false);
+            if (_pageFillFade != null)
+                _pageFillFade.gameObject.SetActive(false);
+            if (_pageFillBottom != null)
+                _pageFillBottom.gameObject.SetActive(false);
+            if (_pageFillLeft != null)
+                _pageFillLeft.gameObject.SetActive(false);
+            if (_pageFillRight != null)
+                _pageFillRight.gameObject.SetActive(false);
+        }
+
         private RectTransform EnsurePageFillBand(string name, int siblingIndex)
         {
             var existing = transform.Find(name) as RectTransform;
@@ -1596,6 +1627,33 @@ namespace Yahtzee.UI
             shadow.enabled = true;
         }
 
+        /// <summary>
+        /// One-shot menu backdrop: clear color + table cover only.
+        /// Does not touch dice trays / play zones (those are gameplay-only).
+        /// </summary>
+        public static void ApplyMenuSceneCamera()
+        {
+            var camera = Camera.main;
+            if (camera == null)
+                return;
+
+            ApplyGameplayClearColor();
+            ApplyGameplayCameraPose(camera);
+            CoverTable(camera);
+
+            // Idle menu: keep the tray in a cheap default, never rebuild play margins.
+            // Skip in edit mode — ClearCustomMargins uses Destroy (play-mode only).
+            if (!Application.isPlaying)
+                return;
+
+            var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
+            if (tray != null)
+                tray.ClearCustomMargins();
+        }
+
+        /// <summary>
+        /// Active match framing. Syncs dice play zones only while GameplayScreen is shown.
+        /// </summary>
         public static void ApplyGameplayCamera()
         {
             var camera = Camera.main;
@@ -1603,7 +1661,18 @@ namespace Yahtzee.UI
                 return;
 
             ApplyGameplayClearColor();
+            ApplyGameplayCameraPose(camera);
+            CoverTable(camera);
 
+            var gameplay = Instance != null && Instance.isActiveAndEnabled ? Instance : null;
+            if (gameplay == null)
+                return;
+
+            gameplay.SyncBoardPlayZones();
+        }
+
+        private static void ApplyGameplayCameraPose(Camera camera)
+        {
             var landscape = Screen.width > Screen.height;
             if (landscape)
             {
@@ -1620,22 +1689,6 @@ namespace Yahtzee.UI
                 camera.transform.SetPositionAndRotation(
                     new Vector3(0f, 5.55f, -2.85f),
                     Quaternion.Euler(58f, 0f, 0f));
-            }
-
-            CoverTable(camera);
-            var gameplay = Instance != null && Instance.isActiveAndEnabled
-                ? Instance
-                : UnityEngine.Object.FindAnyObjectByType<GameplayScreen>(FindObjectsInactive.Exclude);
-            if (gameplay != null)
-                gameplay.SyncBoardPlayZones();
-            else
-            {
-                var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
-                if (tray != null)
-                    tray.ClearCustomMargins();
-                var board = UnityEngine.Object.FindAnyObjectByType<GameBoardController>();
-                if (board != null)
-                    board.AdjustBordersToViewport();
             }
         }
 
@@ -1729,6 +1782,9 @@ namespace Yahtzee.UI
 
         public void SyncBoardPlayZones()
         {
+            if (!isActiveAndEnabled || !GameplayPresentation.Active)
+                return;
+
             var board = UnityEngine.Object.FindAnyObjectByType<GameBoardController>();
             if (board == null)
                 return;
@@ -2378,28 +2434,51 @@ namespace Yahtzee.UI
         public override void Show()
         {
             base.Show();
+            GameplayPresentation.SetActive(true);
             // Stale Offline block sits under Gameplay on the root canvas and shows through
             // transparent areas ("Проверьте интернет" behind the scorecard).
             if (NetworkManager.Instance == null || !NetworkManager.Instance.ActiveMatchId.HasValue)
                 FeedbackOverlay.Instance?.DismissForLocalPlay();
+
+            // Cheap scaler/stretch first so bot/handoff modals measure correctly this frame.
+            var canvas = GetComponentInParent<Canvas>();
+            ExpandGameplayCanvas(canvas);
+            FitGameplayCanvas(canvas);
+            StretchFull(transform as RectTransform);
+
+            BindRows();
+            // Session UI (bot difficulty / pass handoff) before heavy board layout.
+            BeginSession();
+
+            // ApplyPlatformLayout + FrameDiceZone are the 1–2s hitch — run next LateUpdate.
+            _layoutQueued = true;
+
             var board = UnityEngine.Object.FindAnyObjectByType<GameBoardController>();
             if (board != null)
-                board.ApplyPlayerTrayStyle(force: true);
-            ApplyPlatformLayout();
-            FrameDiceZone();
-            BindRows();
-            BeginSession();
-            UpdateUI(ShownSheet, _dice, _rollsLeft);
+                board.ApplyPlayerTrayStyle(force: false);
         }
 
-        public override void Hide()
+        /// <summary>
+        /// Build bot-difficulty + turn-handoff overlays while the player is still in menus
+        /// so the first Offline→Gameplay click does not Instantiate/style them on the click frame.
+        /// </summary>
+        public void PrewarmLocalOverlays()
         {
+            EnsureBotDifficulty();
+            EnsureHandoffOverlay();
+        }
+
+        public override void Hide(bool sanitizeRegistry = true)
+        {
+            GameplayPresentation.SetActive(false);
+            _layoutQueued = false;
+            _zonesQueued = false;
             // Gameplay switches CanvasScaler to Pilot 375×840. Restore menu 1080 ref
             // before MainMenu/OnEnable restyles icons & TMP — otherwise everything blows up.
             var canvas = GetComponentInParent<Canvas>();
             UiFactory.FitCanvas(canvas);
             RestoreCanvasSafeArea(canvas);
-            base.Hide();
+            base.Hide(sanitizeRegistry);
         }
 
         private void OnEnable()
@@ -2418,6 +2497,9 @@ namespace Yahtzee.UI
             LocalNetworkManager.Instance.LocalDiceRolled += HandleLocalDice;
             LocalNetworkManager.Instance.LocalDiceHeld += HandleLocalHold;
             LocalNetworkManager.Instance.LocalCategorySelected += HandleLocalScore;
+            LocalNetworkManager.Instance.LocalPlayerLeft += HandleLocalPlayerLeft;
+            LocalNetworkManager.Instance.LocalPlayerRejoined += HandleLocalPlayerRejoined;
+            LocalNetworkManager.Instance.MatchAborted += HandleLocalMatchAborted;
             if (BluetoothNetworkManager.IsSupported)
             {
                 var radio = BluetoothNetworkManager.Instance;
@@ -2425,10 +2507,7 @@ namespace Yahtzee.UI
                 radio.DiceHeld += HandleBluetoothHold;
                 radio.CategorySelected += HandleBluetoothScore;
             }
-            if (rollDiceButton != null)
-                rollDiceButton.onClick.AddListener(OnRollClicked);
-            if (_commitButton != null)
-                _commitButton.onClick.AddListener(OnCommitClicked);
+            WireGameplayButtons();
         }
 
         private void OnDisable()
@@ -2450,6 +2529,9 @@ namespace Yahtzee.UI
                 LocalNetworkManager.Instance.LocalDiceRolled -= HandleLocalDice;
                 LocalNetworkManager.Instance.LocalDiceHeld -= HandleLocalHold;
                 LocalNetworkManager.Instance.LocalCategorySelected -= HandleLocalScore;
+                LocalNetworkManager.Instance.LocalPlayerLeft -= HandleLocalPlayerLeft;
+                LocalNetworkManager.Instance.LocalPlayerRejoined -= HandleLocalPlayerRejoined;
+                LocalNetworkManager.Instance.MatchAborted -= HandleLocalMatchAborted;
             }
 
             if (BluetoothNetworkManager.HasInstance)
@@ -2460,16 +2542,20 @@ namespace Yahtzee.UI
                 radio.CategorySelected -= HandleBluetoothScore;
             }
 
-            if (rollDiceButton != null)
-                rollDiceButton.onClick.RemoveListener(OnRollClicked);
-            if (_commitButton != null)
-                _commitButton.onClick.RemoveListener(OnCommitClicked);
+            UnwireGameplayButtons();
+
+            // Safety if the object is disabled without Hide() — keep 3D systems idle in menus.
+            if (Instance == this)
+                GameplayPresentation.SetActive(false);
         }
 
         private void OnDestroy()
         {
             if (Instance == this)
+            {
                 Instance = null;
+                GameplayPresentation.SetActive(false);
+            }
         }
 
         public void InitializeMatchMode(bool online, string matchId)
@@ -2640,13 +2726,14 @@ namespace Yahtzee.UI
                         Score = match.Sheets[index].GetTotalScore(),
                         Visible = true,
                         Active = active,
-                        Local = index == match.CurrentIndex,
+                        // Keep seat order stable — do not treat "whose turn" as Local.
+                        Local = false,
                         // Pass & Play has no turn deadline — hide clock.
                         ClockSeconds = -1
                     };
                 }
 
-                _scoreStrip.Show(slots);
+                _scoreStrip.Show(slots, placeLocalFirst: false);
                 return;
             }
 
@@ -3137,14 +3224,81 @@ namespace Yahtzee.UI
             UpdateUI(ShownSheet, _dice, _rollsLeft);
         }
 
+        private void HandleLocalPlayerLeft(LocalPlayerLeft left)
+        {
+            if (!isActiveAndEnabled || _tableMode != TableMode.LocalNetwork || left == null)
+                return;
+
+            var nick = string.IsNullOrWhiteSpace(left.PlayerName)
+                ? GameText.Get("ui.gameplay.player_default")
+                : left.PlayerName;
+            PlayerFeedback.Toast(GameText.Format("ui.local_network.player_left", nick), ToastKind.Warning);
+
+            if (!LocalNetworkManager.HasInstance)
+                return;
+
+            var table = LocalNetworkManager.Instance;
+            _ourTurn = table.IsLocalTurn;
+            _dice = table.CurrentDice;
+            _rollsLeft = _ourTurn ? table.RollsLeft : 0;
+            if (_dice.Length == 0)
+                ClearPhysicalDice();
+
+            if (left.MatchOver || left.NextSeat < 0)
+            {
+                UpdateUI(ShownSheet, _dice, 0);
+                PresentLocalFinish();
+                return;
+            }
+
+            UpdateUI(ShownSheet, _dice, _rollsLeft);
+        }
+
+        private void HandleLocalPlayerRejoined(LocalPlayerRejoined rejoined)
+        {
+            if (!isActiveAndEnabled || _tableMode != TableMode.LocalNetwork || rejoined == null)
+                return;
+
+            var nick = string.IsNullOrWhiteSpace(rejoined.PlayerName)
+                ? GameText.Get("ui.gameplay.player_default")
+                : rejoined.PlayerName;
+            PlayerFeedback.Toast(GameText.Format("ui.local_network.player_rejoined", nick), ToastKind.Info);
+
+            if (!LocalNetworkManager.HasInstance)
+                return;
+
+            var table = LocalNetworkManager.Instance;
+            _ourTurn = table.IsLocalTurn;
+            _dice = table.CurrentDice;
+            _rollsLeft = _ourTurn ? table.RollsLeft : 0;
+            UpdateUI(ShownSheet, _dice, _rollsLeft);
+        }
+
+        private void HandleLocalMatchAborted()
+        {
+            if (!isActiveAndEnabled || _tableMode != TableMode.LocalNetwork)
+                return;
+
+            PlayerFeedback.Toast(GameText.Get("ui.local_network.room_closed"), ToastKind.Error);
+            PresentLocalFinish();
+        }
+
         private void PresentHandoff(string playerName, bool matchOver)
         {
             _handoffReturnsToMenu = matchOver;
             _ourTurn = false;
-            var body = matchOver
-                ? GameText.Get("ui.pass_play.handoff_over") + "\n" + PassAndPlayManager.Active.StandingsText()
-                : GameText.Format("ui.pass_play.handoff_turn", playerName);
-            SetHandoff(body, matchOver ? GameText.Get("ui.common.to_menu") : GameText.Get("ui.pass_play.ready"), true);
+            var title = matchOver
+                ? GameText.Get("ui.pass_play.handoff_over")
+                : GameText.Format("ui.pass_play.handoff_title", playerName);
+            var subtitle = matchOver
+                ? (PassAndPlayManager.Active != null
+                    ? PassAndPlayManager.Active.StandingsText()
+                    : GameText.Get("ui.pass_play.handoff_over_subtitle"))
+                : GameText.Get("ui.pass_play.handoff_subtitle");
+            var caption = matchOver
+                ? GameText.Get("ui.common.to_menu")
+                : GameText.Get("ui.pass_play.ready");
+            SetHandoff(title, subtitle, caption, true);
         }
 
         private void PresentLocalFinish()
@@ -3234,52 +3388,62 @@ namespace Yahtzee.UI
 
         private void EnsureHandoffOverlay()
         {
-            if (_handoffRoot != null)
+            if (_handoffRoot != null && _handoffModal != null)
                 return;
 
-            _handoffRoot = new GameObject("Handoff", typeof(RectTransform), typeof(Image));
+            PurgeHandoffChildren();
+
+            var modalGo = UiFactory.CreateTurnHandoffModal(transform);
+            if (modalGo == null)
+                modalGo = TurnHandoffModalBuilder.BuildRuntime(transform);
+
+            _handoffRoot = modalGo;
+            _handoffRoot.name = "TurnHandoff";
             _handoffRoot.layer = gameObject.layer;
-            _handoffRoot.transform.SetParent(transform, false);
-            var image = _handoffRoot.GetComponent<Image>();
-            image.color = new Color(0.1f, 0.14f, 0.22f, 0.42f);
-            image.raycastTarget = true;
-            var rect = _handoffRoot.GetComponent<RectTransform>();
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-            rect.localScale = Vector3.one;
+            var root = _handoffRoot.GetComponent<RectTransform>();
+            root.anchorMin = Vector2.zero;
+            root.anchorMax = Vector2.one;
+            root.offsetMin = Vector2.zero;
+            root.offsetMax = Vector2.zero;
+            root.anchoredPosition = Vector2.zero;
+            root.sizeDelta = Vector2.zero;
 
-            var label = UiFactory.CreateFigmaLabel(
-                _handoffRoot.transform,
-                "Prompt",
-                GameText.Get("ui.pass_play.prompt_default"),
-                18f,
-                FontWeight.Bold,
-                UIThemeConfig.TextPrimary,
-                TextAlignmentOptions.Center);
-            label.textWrappingMode = TextWrappingModes.Normal;
-            label.overflowMode = TextOverflowModes.Overflow;
-            label.fontSize = UiFactory.PilotPx(18f);
-            UiFactory.Place(label.rectTransform, 0.08f, 0.42f, 0.92f, 0.78f);
-            _handoffLabel = label;
-
-            var button = UiFactory.CreatePrimaryButton(_handoffRoot.transform, GameText.Get("ui.pass_play.ready"));
-            button.gameObject.name = "BtnHandoffReady";
-            UiFactory.StyleAccent(button);
-            UiFactory.Place(button.GetComponent<RectTransform>(), 0.12f, 0.18f, 0.88f, 0.34f);
-            _handoffButtonLabel = button.GetComponentInChildren<TextMeshProUGUI>(true);
-            button.onClick.AddListener(OnHandoffClicked);
+            _handoffModal = _handoffRoot.GetComponent<TurnHandoffModal>()
+                            ?? _handoffRoot.AddComponent<TurnHandoffModal>();
+            _handoffModal.ApplyFigmaChrome();
+            _handoffModal.Bind(OnHandoffClicked);
             _handoffRoot.SetActive(false);
         }
 
-        private void SetHandoff(string message, string button, bool visible)
+        private void PurgeHandoffChildren()
+        {
+            var doomed = new List<GameObject>();
+            for (var i = 0; i < transform.childCount; i++)
+            {
+                var child = transform.GetChild(i);
+                if (child.name == "Handoff"
+                    || child.name == "TurnHandoff"
+                    || child.GetComponent<TurnHandoffModal>() != null)
+                    doomed.Add(child.gameObject);
+            }
+
+            for (var i = 0; i < doomed.Count; i++)
+            {
+                if (Application.isPlaying)
+                    Destroy(doomed[i]);
+                else
+                    DestroyImmediate(doomed[i]);
+            }
+
+            _handoffRoot = null;
+            _handoffModal = null;
+        }
+
+        private void SetHandoff(string title, string subtitle, string button, bool visible)
         {
             EnsureHandoffOverlay();
-            if (_handoffLabel != null)
-                _handoffLabel.text = message;
-            if (_handoffButtonLabel != null)
-                _handoffButtonLabel.text = button;
+            if (_handoffModal != null)
+                _handoffModal.SetContent(title, subtitle, button);
 
             SetHandoffVisible(visible);
         }
@@ -3291,7 +3455,11 @@ namespace Yahtzee.UI
 
             _handoffRoot.SetActive(visible);
             if (visible)
+            {
                 _handoffRoot.transform.SetAsLastSibling();
+                if (_handoffModal != null)
+                    _handoffModal.ApplyFigmaChrome();
+            }
         }
 
         private void OnHandoffClicked()
@@ -3473,6 +3641,10 @@ namespace Yahtzee.UI
             EnsureBotDifficulty();
             _difficultyRoot.SetActive(true);
             _difficultyRoot.transform.SetAsLastSibling();
+            var modal = _difficultyRoot.GetComponent<BotDifficultyModal>();
+            // Chrome was applied in EnsureBotDifficulty / PrewarmLocalOverlays — only re-fit host.
+            if (modal != null)
+                modal.RefitToHost();
         }
 
         private void EnsureBotDifficulty()
@@ -3480,14 +3652,8 @@ namespace Yahtzee.UI
             if (_difficultyRoot != null)
                 return;
 
-            var existing = transform.Find("BotDifficulty");
-            if (existing != null)
-            {
-                if (Application.isPlaying)
-                    Destroy(existing.gameObject);
-                else
-                    DestroyImmediate(existing.gameObject);
-            }
+            // Scene/prefab may still contain leftover baked duplicates — purge all of them.
+            PurgeBotDifficultyChildren();
 
             var modalGo = UiFactory.CreateBotDifficultyModal(transform);
             if (modalGo == null)
@@ -3512,6 +3678,25 @@ namespace Yahtzee.UI
                 () => StartBotMatch(AIDifficulty.Professional),
                 LeaveBotChoice);
             _difficultyRoot.SetActive(false);
+        }
+
+        private void PurgeBotDifficultyChildren()
+        {
+            var doomed = new List<GameObject>();
+            for (var i = 0; i < transform.childCount; i++)
+            {
+                var child = transform.GetChild(i);
+                if (child.name == "BotDifficulty" || child.GetComponent<BotDifficultyModal>() != null)
+                    doomed.Add(child.gameObject);
+            }
+
+            for (var i = 0; i < doomed.Count; i++)
+            {
+                if (Application.isPlaying)
+                    Destroy(doomed[i]);
+                else
+                    DestroyImmediate(doomed[i]);
+            }
         }
 
         private void StartBotMatch(AIDifficulty difficulty)
@@ -6756,15 +6941,51 @@ namespace Yahtzee.UI
             {
                 button = UiFactory.CreateButton(_decisionRoot.transform, caption);
                 button.name = name;
-                button.onClick.AddListener(action);
             }
             else
             {
                 button = existing.GetComponent<Button>();
             }
 
+            if (button != null && action != null)
+            {
+                button.onClick.RemoveListener(action);
+                button.onClick.AddListener(action);
+            }
+
             UiFactory.Place(button.GetComponent<RectTransform>(), xMin, yMin, xMax, yMax);
             return button;
+        }
+
+        private void WireGameplayButtons()
+        {
+            if (rollDiceButton != null)
+            {
+                rollDiceButton.onClick.RemoveListener(OnRollClicked);
+                rollDiceButton.onClick.AddListener(OnRollClicked);
+            }
+
+            if (_commitButton != null)
+            {
+                _commitButton.onClick.RemoveListener(OnCommitClicked);
+                _commitButton.onClick.AddListener(OnCommitClicked);
+            }
+
+            if (_closeToMenuButton != null)
+            {
+                _closeToMenuButton.onClick.RemoveListener(OnCloseToMenuClicked);
+                _closeToMenuButton.onClick.AddListener(OnCloseToMenuClicked);
+            }
+        }
+
+        private void UnwireGameplayButtons()
+        {
+            if (rollDiceButton != null)
+                rollDiceButton.onClick.RemoveListener(OnRollClicked);
+            if (_commitButton != null)
+                _commitButton.onClick.RemoveListener(OnCommitClicked);
+            if (_closeToMenuButton != null)
+                _closeToMenuButton.onClick.RemoveListener(OnCloseToMenuClicked);
         }
 
         private static void SetButtonCaption(Button button, string caption)

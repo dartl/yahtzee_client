@@ -22,6 +22,7 @@ namespace Yahtzee.Feedback
         public readonly ApiErrorCategory Category;
         public readonly bool Retryable;
         public readonly int? RetryAfterSeconds;
+        public readonly ToastKind Kind;
 
         public FeedbackEvent(
             string code,
@@ -29,7 +30,8 @@ namespace Yahtzee.Feedback
             FeedbackSeverity severity,
             ApiErrorCategory category,
             bool retryable,
-            int? retryAfterSeconds = null)
+            int? retryAfterSeconds = null,
+            ToastKind kind = ToastKind.Error)
         {
             Code = code ?? ApiErrorCode.UnknownError;
             Message = message ?? string.Empty;
@@ -37,6 +39,7 @@ namespace Yahtzee.Feedback
             Category = category;
             Retryable = retryable;
             RetryAfterSeconds = retryAfterSeconds;
+            Kind = kind;
         }
     }
 
@@ -57,6 +60,16 @@ namespace Yahtzee.Feedback
                 return;
 
             OnEvent?.Invoke(feedback);
+        }
+
+        public static void Toast(string message, ToastKind kind = ToastKind.Error)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+                return;
+
+            // Direct push keeps local-network / offline errors visible even when
+            // the overlay was parented under UIManager instead of the root canvas.
+            FeedbackOverlay.PushToast(message.Trim(), kind);
         }
 
         public static void FromException(Exception exception, FeedbackSeverity? forceSeverity = null)

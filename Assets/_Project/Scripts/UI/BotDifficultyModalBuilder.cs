@@ -36,27 +36,11 @@ namespace Yahtzee.UI
             shade.color = BotDifficultyModal.ShadeColor;
             shade.raycastTarget = true;
 
-            var cardGo = new GameObject("Card", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup));
+            var cardGo = new GameObject("Card", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(LayoutElement));
             cardGo.transform.SetParent(root.transform, false);
             var card = cardGo.GetComponent<RectTransform>();
-            card.anchorMin = new Vector2(0.5f, 0.5f);
-            card.anchorMax = new Vector2(0.5f, 0.5f);
-            card.pivot = new Vector2(0.5f, 0.5f);
-            card.sizeDelta = new Vector2(308f, 490f);
-            card.anchoredPosition = Vector2.zero;
-
-            var cardImage = cardGo.GetComponent<Image>();
-            cardImage.color = BotDifficultyModal.CardFace;
-            cardImage.raycastTarget = true;
-
-            var cardLayout = cardGo.GetComponent<VerticalLayoutGroup>();
-            cardLayout.padding = new RectOffset(28, 28, 40, 40);
-            cardLayout.spacing = 0f;
-            cardLayout.childAlignment = TextAnchor.UpperCenter;
-            cardLayout.childControlWidth = true;
-            cardLayout.childControlHeight = true;
-            cardLayout.childForceExpandWidth = true;
-            cardLayout.childForceExpandHeight = false;
+            DialogModalLayout.ConfigureCardGroup(card, new RectOffset(28, 28, 40, 40), spacing: 0f);
+            DialogModalLayout.ApplyFaceChrome(card, BotDifficultyModal.CardFace, 443f);
 
             var iconMargin = new GameObject("IconMargin", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
             iconMargin.transform.SetParent(card, false);
@@ -161,6 +145,10 @@ namespace Yahtzee.UI
             var modal = root.GetComponent<BotDifficultyModal>();
             AssignSerialized(modal, shade, card, botIcon, title, hint, beginner, professional, back);
             modal.ApplyFigmaChrome();
+            // Prefab authoring size — runtime FitNow recalculates against the real host.
+            card.sizeDelta = new Vector2(DialogModalLayout.DesignWidth, 471f);
+            card.localScale = Vector3.one;
+            DialogModalLayout.ApplyFaceChrome(card, BotDifficultyModal.CardFace, 471f);
             return root;
         }
 

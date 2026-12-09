@@ -50,7 +50,7 @@ namespace Yahtzee.Core
             if (_felt == null || !IsUnlit(_felt))
             {
                 if (_felt != null)
-                    Destroy(_felt);
+                    DestroyCompat(_felt);
                 _felt = CreateUnlit("TableFelt");
             }
 
@@ -136,7 +136,7 @@ namespace Yahtzee.Core
                 cube.name = "Corner_" + index.ToString();
                 var collider = cube.GetComponent<Collider>();
                 if (collider != null)
-                    Destroy(collider);
+                    DestroyCompat(collider);
 
                 cube.transform.SetParent(transform, false);
                 cube.transform.localScale = new Vector3(0.12f, 0.04f, 0.12f);
@@ -189,6 +189,17 @@ namespace Yahtzee.Core
                 material.SetFloat("_Smoothness", smoothness);
             if (material.HasProperty("_Metallic"))
                 material.SetFloat("_Metallic", metallic);
+        }
+
+        private static void DestroyCompat(Object target)
+        {
+            if (target == null)
+                return;
+
+            if (Application.isPlaying)
+                Destroy(target);
+            else
+                DestroyImmediate(target);
         }
     }
 }

@@ -201,6 +201,15 @@ namespace Yahtzee.Core
                     return;
             }
 
+            // Menus: don't rebuild the tray mesh on every editor/Game-view drag.
+            if (!GameplayPresentation.Active)
+            {
+                _lastWidth = Screen.width;
+                _lastHeight = Screen.height;
+                _lastLandscape = Screen.width > Screen.height;
+                return;
+            }
+
             Rebuild();
         }
 

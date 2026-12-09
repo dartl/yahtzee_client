@@ -48,10 +48,22 @@ namespace Yahtzee.UI
             _ = FetchAndRenderLeaderboard(true);
         }
 
-        public override void Hide()
+        /// <summary>Build leaderboard chrome while in Online hub — no API fetch.</summary>
+        public void Prewarm()
+        {
+            if (_built && entriesContainer != null && myStatsPanel != null)
+                return;
+
+            var rect = (RectTransform)transform;
+            ApplyOpaqueMenuBackground(rect);
+            BuildInterface();
+            ApplyOpaqueMenuBackground(rect);
+        }
+
+        public override void Hide(bool sanitizeRegistry = true)
         {
             _requestId++;
-            base.Hide();
+            base.Hide(sanitizeRegistry);
         }
 
         private void OnEnable()
@@ -339,23 +351,15 @@ namespace Yahtzee.UI
 
         private void Wire()
         {
-            if (_wired)
-                return;
-
-            if (tabMmrButton != null)
-                tabMmrButton.onClick.AddListener(ShowMmrTab);
-            if (tabTournamentButton != null)
-                tabTournamentButton.onClick.AddListener(ShowTournamentTab);
-            if (backToMenuButton != null)
-                backToMenuButton.onClick.AddListener(BackToMenu);
+            // Always rebind: BuildInterface may recreate tab/back buttons after OnEnable.
+            Bind(tabMmrButton, ShowMmrTab);
+            Bind(tabTournamentButton, ShowTournamentTab);
+            Bind(backToMenuButton, BackToMenu);
             _wired = tabMmrButton != null && tabTournamentButton != null && backToMenuButton != null;
         }
 
         private void Unwire()
         {
-            if (!_wired)
-                return;
-
             if (tabMmrButton != null)
                 tabMmrButton.onClick.RemoveListener(ShowMmrTab);
             if (tabTournamentButton != null)
@@ -363,6 +367,15 @@ namespace Yahtzee.UI
             if (backToMenuButton != null)
                 backToMenuButton.onClick.RemoveListener(BackToMenu);
             _wired = false;
+        }
+
+        private static void Bind(Button button, UnityEngine.Events.UnityAction action)
+        {
+            if (button == null || action == null)
+                return;
+
+            button.onClick.RemoveListener(action);
+            button.onClick.AddListener(action);
         }
 
         private GameObject BuildRowTemplate()

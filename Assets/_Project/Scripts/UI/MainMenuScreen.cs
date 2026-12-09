@@ -45,6 +45,14 @@ namespace Yahtzee.UI
         private bool _shopAvailable = true;
 
         private bool _quickMatchBusy;
+        private bool _chromeReady;
+        private Vector2 _chromeScalerRef;
+
+        private void HandleLocaleChanged()
+        {
+            _chromeReady = false;
+            UiFactory.ClearMenuIconCache();
+        }
 
         private void Awake()
         {
@@ -52,28 +60,56 @@ namespace Yahtzee.UI
             UiFactory.PrepareScreen((RectTransform)transform, true);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
             EnsureBackdrop();
-            GameplayScreen.ApplyGameplayCamera();
             ApplyGameTitle();
             EnsureOnlineButton();
             EnsureOfflineButton();
             EnsureStubButtons();
-            StyleMenuChrome();
-            ArrangeMainButtons();
+            EnsureMenuChrome(force: true);
             EnsureMenuController();
         }
 
         public override void Show()
         {
-            // Always re-fit menu canvas: Gameplay may have left Pilot 375×840 scaler on the shared Canvas.
+            // Re-fit after Gameplay may have left Pilot 375×840 on the shared Canvas.
+            // UIManager already FitCanvas for non-Gameplay; early-out inside FitCanvas is cheap.
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
             base.Show();
             EnsureBackdrop();
             ApplyGameTitle();
-            StyleMenuChrome();
-            ArrangeMainButtons();
+            var fullLayout = !_chromeReady || NeedsChromeRebuild();
+            EnsureMenuChrome(force: false);
             var profile = GetComponent<MainMenuController>();
             if (profile != null)
-                profile.RefreshMenuChrome();
+                profile.RefreshMenuChrome(fullLayout: fullLayout);
+        }
+
+        private void EnsureMenuChrome(bool force)
+        {
+            if (!force && _chromeReady && !NeedsChromeRebuild())
+                return;
+
+            StyleMenuChrome();
+            ArrangeMainButtons();
+            _chromeReady = true;
+            CacheScalerRef();
+        }
+
+        private bool NeedsChromeRebuild()
+        {
+            var canvas = GetComponentInParent<Canvas>();
+            if (canvas == null)
+                return false;
+            var scaler = canvas.GetComponent<UnityEngine.UI.CanvasScaler>();
+            if (scaler == null)
+                return false;
+            return scaler.referenceResolution != _chromeScalerRef;
+        }
+
+        private void CacheScalerRef()
+        {
+            var canvas = GetComponentInParent<Canvas>();
+            var scaler = canvas != null ? canvas.GetComponent<UnityEngine.UI.CanvasScaler>() : null;
+            _chromeScalerRef = scaler != null ? scaler.referenceResolution : Vector2.zero;
         }
 
         private void EnsureOnlineButton()
@@ -150,7 +186,7 @@ namespace Yahtzee.UI
 
         private void OnEnable()
         {
-            GameplayScreen.ApplyGameplayCamera();
+            GameLocale.OnChanged += HandleLocaleChanged;
             if (quickMatchButton != null)
                 quickMatchButton.onClick.AddListener(OpenOnlineMenu);
             if (_offlineButton != null)
@@ -169,14 +205,6 @@ namespace Yahtzee.UI
 #endif
         }
 
-        private void OnRectTransformDimensionsChange()
-        {
-            if (!isActiveAndEnabled)
-                return;
-
-            GameplayScreen.ApplyGameplayCamera();
-        }
-
         private void EnsureBackdrop()
         {
             UiFactory.ApplyMenuBackdrop((RectTransform)transform, menuBackdropSprite);
@@ -184,6 +212,7 @@ namespace Yahtzee.UI
 
         private void OnDisable()
         {
+            GameLocale.OnChanged -= HandleLocaleChanged;
             if (quickMatchButton != null)
                 quickMatchButton.onClick.RemoveListener(OpenOnlineMenu);
             if (_offlineButton != null)
@@ -425,7 +454,7 @@ namespace Yahtzee.UI
         {
             // Pixel-measured from Figma PNG → 442×889:
             // Online 398–480, Offline 502–582, tiles 611–726, feedback 752–800, quit 828–860
-            UiFactory.ClearMenuIconCache();
+            // Do not ClearMenuIconCache here — that forced Resources.LoadAll on every Show.
             PlaceRowCaption(quickMatchButton, GameText.Get("ui.menu.online"), MarginX, YMin(480f), ContentRight, YMax(398f));
             PlaceRowCaption(_offlineButton, GameText.Get("ui.menu.offline"), MarginX, YMin(582f), ContentRight, YMax(502f));
             UiFactory.StyleAccent(quickMatchButton);

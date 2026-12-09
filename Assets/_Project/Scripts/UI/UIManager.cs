@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using Yahtzee.Core;
@@ -12,6 +13,8 @@ namespace Yahtzee.UI
         public static UIManager Instance { get; private set; }
 
         [SerializeField] private List<UIScreen> screens = new List<UIScreen>();
+
+        private UIScreen _currentScreen;
 
         private void Awake()
         {
@@ -30,7 +33,9 @@ namespace Yahtzee.UI
             if (canvas != null && canvas.GetComponent<SafeAreaFit>() == null)
                 canvas.gameObject.AddComponent<SafeAreaFit>();
             DicePhysicsController.EnsurePhysicsRaycaster();
-            GameplayScreen.ApplyGameplayCamera();
+            // Menu boot only: pose the shared 3D table once. Dice-zone rebuilds stay on GameplayScreen.
+            GameplayScreen.ApplyMenuSceneCamera();
+            EnsureMenuScenePresentation();
 
             if (Instance != null && Instance != this)
             {
@@ -110,6 +115,15 @@ namespace Yahtzee.UI
             EnsureScreenPresent<MatchmakingScreen>("Screen_Matchmaking");
             EnsureScreenPresent<GameplayScreen>("Screen_Gameplay");
             EnsureScreenPresent<BannedOverlayScreen>("Screen_BannedOverlay");
+        }
+
+        private static void EnsureMenuScenePresentation()
+        {
+            var camera = Camera.main;
+            if (camera == null)
+                return;
+            if (camera.GetComponent<MenuScenePresentation>() == null)
+                camera.gameObject.AddComponent<MenuScenePresentation>();
         }
 
         private void EnsureScreenPresent<T>(string name) where T : UIScreen
@@ -399,6 +413,58 @@ namespace Yahtzee.UI
             }
 
             SwitchToScreen(ScreenType.MainMenu);
+            StartCoroutine(PrewarmModeHubs());
+        }
+
+        /// <summary>
+        /// Build Online/Offline hubs while the player is on Main Menu so the first
+        /// submenu open does not hitch on Instantiates / Resources / layout.
+        /// </summary>
+        private IEnumerator PrewarmModeHubs()
+        {
+            yield return null;
+            UiFactory.PreloadMenuIcons();
+            ModeHubIcons.PreloadHubSet();
+            yield return null;
+
+            var online = GetScreen<OnlineMenuScreen>();
+            if (online != null)
+                online.Prewarm();
+
+            yield return null;
+
+            var offline = GetScreen<OfflineMenuScreen>();
+            if (offline != null)
+                offline.Prewarm();
+
+            yield return null;
+
+            // Offline→Gameplay entry: bot difficulty / handoff / pass panel off the click frame.
+            var gameplay = GetScreen<GameplayScreen>();
+            if (gameplay != null)
+                gameplay.PrewarmLocalOverlays();
+
+            yield return null;
+
+            if (offline != null)
+                offline.PrewarmPassPanel();
+
+            yield return null;
+
+            // Online mode destinations — UI chrome only, no queue/API calls.
+            var matchmaking = GetScreen<MatchmakingScreen>();
+            if (matchmaking != null)
+                matchmaking.Prewarm();
+            else
+                GetScreen<MatchmakingControllerUI>()?.Prewarm();
+
+            yield return null;
+
+            GetScreen<LobbyListScreen>()?.Prewarm();
+            yield return null;
+            GetScreen<LeaderboardScreen>()?.Prewarm();
+            yield return null;
+            GetScreen<CustomLobbyScreen>()?.Prewarm();
         }
 
         private void OnDestroy()
@@ -442,14 +508,23 @@ namespace Yahtzee.UI
                 return;
             }
 
-            // Heal uGUI Selectable registry before mass Hide/Show (prevents OnDisable IndexOutOfRange).
+            if (_currentScreen == selected && selected.gameObject.activeSelf)
+                return;
+
+            // Heal uGUI Selectable registry once per transition (Hide skips a second sanitize).
             UiFactory.SanitizeSelectableRegistry();
 
-            for (var index = 0; index < screens.Count; index++)
+            if (_currentScreen != null && _currentScreen != selected)
+                _currentScreen.Hide(sanitizeRegistry: false);
+            else
             {
-                var screen = screens[index];
-                if (screen != null)
-                    screen.Hide();
+                // Boot / rebind: ensure no leftover active siblings flash under the new screen.
+                for (var index = 0; index < screens.Count; index++)
+                {
+                    var screen = screens[index];
+                    if (screen != null && screen != selected && screen.gameObject.activeSelf)
+                        screen.Hide(sanitizeRegistry: false);
+                }
             }
 
             // Shared canvas: gameplay sets Pilot 375×840; every other screen expects menu 1080.
@@ -457,6 +532,7 @@ namespace Yahtzee.UI
                 UiFactory.FitCanvas(selected.GetComponentInParent<Canvas>());
 
             selected.Show();
+            _currentScreen = selected;
         }
 
         private void HandleUserBanned(string reason)

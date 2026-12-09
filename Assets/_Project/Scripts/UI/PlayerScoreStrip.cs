@@ -22,6 +22,7 @@ namespace Yahtzee.UI
     /// Figma Header chips (Page 2 / 25:5):
     /// active — #E6EBFE pill, 1px blue ring, turn dot, optional clock, blue score badge;
     /// idle — #EFEDE8 pill, name + white score badge only.
+    /// 3+ seats: horizontal scroll, full nicknames, auto-scroll to the active seat.
     /// </summary>
     public sealed class PlayerScoreStrip : MonoBehaviour
     {
@@ -40,12 +41,23 @@ namespace Yahtzee.UI
         private readonly Card[] _cards = new Card[Capacity];
         private bool _built;
         private int _visibleCount;
+        private ScrollRect _scroll;
+        private RectTransform _viewport;
+        private RectTransform _content;
+        private HorizontalLayoutGroup _contentLayout;
 
-        public void Show(PlayerScoreSlot[] slots)
+        /// <param name="placeLocalFirst">
+        /// When true (online / LAN), move the local seat chip to the left.
+        /// Pass &amp; Play should pass false so seat order stays stable across turns.
+        /// </param>
+        public void Show(PlayerScoreSlot[] slots, bool placeLocalFirst = true)
         {
             Ensure();
-            PlaceLocalFirst(slots);
+            if (placeLocalFirst)
+                PlaceLocalFirst(slots);
+
             _visibleCount = 0;
+            var activeIndex = -1;
             for (var index = 0; index < Capacity; index++)
             {
                 var slot = slots != null && index < slots.Length ? slots[index] : default;
@@ -57,7 +69,9 @@ namespace Yahtzee.UI
                     continue;
 
                 _visibleCount++;
-                // Figma: only the seat whose turn it is uses the active chrome (not merely Local).
+                if (slot.Active)
+                    activeIndex = index;
+
                 var isTurn = slot.Active;
                 ApplyChipChrome(card, isTurn);
 
@@ -68,7 +82,7 @@ namespace Yahtzee.UI
                 card.Name.fontWeight = FontWeight.Regular;
                 card.Name.color = isTurn ? ActiveText : IdleText;
                 card.Name.text = name;
-                card.Name.overflowMode = TextOverflowModes.Truncate;
+                card.Name.overflowMode = TextOverflowModes.Overflow;
                 card.Name.textWrappingMode = TextWrappingModes.NoWrap;
                 card.Name.alignment = TextAlignmentOptions.Left;
 
@@ -123,31 +137,148 @@ namespace Yahtzee.UI
                 card.Score.fontWeight = FontWeight.Regular;
                 card.Score.enableAutoSizing = false;
                 card.Score.fontSize = 13f;
-
-                if (card.Element != null)
-                {
-                    card.Element.minWidth = 0f;
-                    card.Element.preferredWidth = -1f;
-                    if (_visibleCount <= 2)
-                        card.Element.flexibleWidth = index == 0 ? 1.5f : 1f;
-                    else
-                        card.Element.flexibleWidth = 1f;
-                }
             }
 
-            if (_visibleCount == 2)
+            var scrollMode = _visibleCount > 2;
+            var visibleOrder = 0;
+            for (var index = 0; index < Capacity; index++)
             {
-                var order = 0;
-                for (var index = 0; index < Capacity; index++)
+                var card = _cards[index];
+                if (card == null || card.Root == null || !card.Root.activeSelf)
+                    continue;
+                ApplySeatWidth(card, visibleOrder, scrollMode);
+                visibleOrder++;
+            }
+
+            ConfigureScroll(scrollMode);
+            Canvas.ForceUpdateCanvases();
+            if (_content != null)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+
+            if (scrollMode && activeIndex >= 0)
+                ScrollToSeat(activeIndex);
+            else if (_content != null)
+                _content.anchoredPosition = Vector2.zero;
+        }
+
+        private void ApplySeatWidth(Card card, int visibleOrder, bool scrollMode)
+        {
+            if (card?.Element == null || card.Name == null)
+                return;
+
+            if (scrollMode)
+            {
+                card.Name.ForceMeshUpdate();
+                var nameW = Mathf.Max(24f, card.Name.preferredWidth);
+                // padding 12+6 + optional dot 8+gap + name + optional clock + badge 32 + gaps
+                var extras = 12f + 6f + 8f + 32f;
+                if (card.Dot != null && card.Dot.gameObject.activeSelf)
+                    extras += 8f + 8f;
+                if (card.ClockIcon != null && card.ClockIcon.gameObject.activeSelf)
+                    extras += 11f + 8f;
+                if (card.Timer != null && card.Timer.gameObject.activeSelf)
+                    extras += 30f + 8f;
+
+                var width = Mathf.Clamp(nameW + extras, 96f, 280f);
+                card.Element.minWidth = width;
+                card.Element.preferredWidth = width;
+                card.Element.flexibleWidth = 0f;
+                if (card.NameLe != null)
                 {
-                    if (!_cards[index].Root.activeSelf || _cards[index].Element == null)
-                        continue;
-                    _cards[index].Element.minWidth = 0f;
-                    _cards[index].Element.preferredWidth = -1f;
-                    _cards[index].Element.flexibleWidth = order == 0 ? 1.5f : 1f;
-                    order++;
+                    card.NameLe.minWidth = nameW;
+                    card.NameLe.preferredWidth = nameW;
+                    card.NameLe.flexibleWidth = 0f;
                 }
             }
+            else
+            {
+                card.Element.minWidth = 0f;
+                card.Element.preferredWidth = -1f;
+                card.Element.flexibleWidth = _visibleCount == 2
+                    ? (visibleOrder == 0 ? 1.5f : 1f)
+                    : 1f;
+                if (card.NameLe != null)
+                {
+                    card.NameLe.minWidth = 0f;
+                    card.NameLe.preferredWidth = -1f;
+                    card.NameLe.flexibleWidth = 1f;
+                }
+            }
+        }
+
+        private void ConfigureScroll(bool scrollMode)
+        {
+            if (_scroll == null || _contentLayout == null)
+                return;
+
+            _scroll.enabled = scrollMode;
+            _scroll.horizontal = scrollMode;
+            _scroll.vertical = false;
+            _scroll.movementType = scrollMode
+                ? ScrollRect.MovementType.Elastic
+                : ScrollRect.MovementType.Clamped;
+            _contentLayout.childForceExpandWidth = !scrollMode;
+            _contentLayout.childControlWidth = true;
+
+            if (_content != null)
+            {
+                var fitter = _content.GetComponent<ContentSizeFitter>()
+                             ?? _content.gameObject.AddComponent<ContentSizeFitter>();
+                fitter.horizontalFit = scrollMode
+                    ? ContentSizeFitter.FitMode.PreferredSize
+                    : ContentSizeFitter.FitMode.Unconstrained;
+                fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+
+                if (!scrollMode)
+                {
+                    _content.anchorMin = Vector2.zero;
+                    _content.anchorMax = Vector2.one;
+                    _content.offsetMin = Vector2.zero;
+                    _content.offsetMax = Vector2.zero;
+                    _content.anchoredPosition = Vector2.zero;
+                    _content.sizeDelta = Vector2.zero;
+                }
+                else
+                {
+                    _content.anchorMin = new Vector2(0f, 0f);
+                    _content.anchorMax = new Vector2(0f, 1f);
+                    _content.pivot = new Vector2(0f, 0.5f);
+                    _content.offsetMin = new Vector2(0f, 0f);
+                    _content.offsetMax = new Vector2(0f, 0f);
+                    _content.sizeDelta = new Vector2(_content.sizeDelta.x, 0f);
+                }
+            }
+        }
+
+        private void ScrollToSeat(int seatIndex)
+        {
+            if (_scroll == null || _content == null || _viewport == null)
+                return;
+            if (seatIndex < 0 || seatIndex >= Capacity)
+                return;
+
+            var card = _cards[seatIndex];
+            if (card?.Root == null || !card.Root.activeSelf)
+                return;
+
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+
+            var seat = card.Root.GetComponent<RectTransform>();
+            var viewW = _viewport.rect.width;
+            var contentW = _content.rect.width;
+            if (contentW <= viewW + 0.5f)
+            {
+                _content.anchoredPosition = Vector2.zero;
+                return;
+            }
+
+            // Seat center relative to content left.
+            var seatCenter = seat.anchoredPosition.x + seat.rect.width * 0.5f;
+            var target = seatCenter - viewW * 0.5f;
+            var max = contentW - viewW;
+            target = Mathf.Clamp(target, 0f, Mathf.Max(0f, max));
+            _content.anchoredPosition = new Vector2(-target, 0f);
         }
 
         private static void ApplyChipChrome(Card card, bool isTurn)
@@ -165,7 +296,6 @@ namespace Yahtzee.UI
 
             if (card.Ring != null)
             {
-                // Figma active: shadow-[0_0_0_1px_rgba(53,87,242,0.25)] — idle has no ring.
                 card.Ring.effectColor = ActiveRing;
                 card.Ring.effectDistance = new Vector2(1f, -1f);
                 card.Ring.useGraphicAlpha = true;
@@ -205,7 +335,16 @@ namespace Yahtzee.UI
 
         private void Ensure()
         {
-            var needsBuild = !_built;
+            var needsBuild = !_built || _content == null || _scroll == null;
+            if (!needsBuild
+                && _cards[0] != null
+                && _cards[0].Root != null
+                && _content != null
+                && _cards[0].Root.transform.parent != _content)
+            {
+                needsBuild = true;
+            }
+
             if (!needsBuild)
             {
                 for (var index = 0; index < Capacity; index++)
@@ -229,7 +368,7 @@ namespace Yahtzee.UI
             for (var index = transform.childCount - 1; index >= 0; index--)
             {
                 var child = transform.GetChild(index);
-                if (child != null && child.name.StartsWith("Seat", System.StringComparison.Ordinal))
+                if (child != null)
                     DestroyImmediate(child.gameObject);
             }
 
@@ -241,25 +380,65 @@ namespace Yahtzee.UI
             tray.color = new Color(1f, 1f, 1f, 0f);
             tray.raycastTarget = false;
 
-            var layout = gameObject.GetComponent<HorizontalLayoutGroup>();
-            if (layout == null)
-                layout = gameObject.AddComponent<HorizontalLayoutGroup>();
+            // Strip root keeps a transparent Image for raycasts into the scroll area.
+            var oldLayout = gameObject.GetComponent<HorizontalLayoutGroup>();
+            if (oldLayout != null)
+                DestroyImmediate(oldLayout);
 
-            layout.spacing = 8f;
-            layout.padding = new RectOffset(0, 0, 0, 0);
-            layout.childAlignment = TextAnchor.MiddleCenter;
-            layout.childControlWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
+            var scrollGo = new GameObject("BadgeScroll", typeof(RectTransform), typeof(ScrollRect));
+            scrollGo.layer = gameObject.layer;
+            scrollGo.transform.SetParent(transform, false);
+            _scroll = scrollGo.GetComponent<ScrollRect>();
+            var scrollRt = scrollGo.GetComponent<RectTransform>();
+            Stretch(scrollRt);
+
+            var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
+            viewportGo.layer = gameObject.layer;
+            viewportGo.transform.SetParent(scrollGo.transform, false);
+            _viewport = viewportGo.GetComponent<RectTransform>();
+            Stretch(_viewport);
+            var vpImage = viewportGo.GetComponent<Image>();
+            vpImage.sprite = UiFactory.SolidSprite;
+            vpImage.color = new Color(1f, 1f, 1f, 0.01f);
+            vpImage.raycastTarget = true;
+
+            var contentGo = new GameObject(
+                "Content",
+                typeof(RectTransform),
+                typeof(HorizontalLayoutGroup),
+                typeof(ContentSizeFitter));
+            contentGo.layer = gameObject.layer;
+            contentGo.transform.SetParent(viewportGo.transform, false);
+            _content = contentGo.GetComponent<RectTransform>();
+            _content.anchorMin = Vector2.zero;
+            _content.anchorMax = Vector2.one;
+            _content.offsetMin = Vector2.zero;
+            _content.offsetMax = Vector2.zero;
+            _contentLayout = contentGo.GetComponent<HorizontalLayoutGroup>();
+            _contentLayout.spacing = 8f;
+            _contentLayout.padding = new RectOffset(0, 0, 0, 0);
+            _contentLayout.childAlignment = TextAnchor.MiddleLeft;
+            _contentLayout.childControlWidth = true;
+            _contentLayout.childControlHeight = true;
+            _contentLayout.childForceExpandWidth = true;
+            _contentLayout.childForceExpandHeight = false;
+
+            _scroll.content = _content;
+            _scroll.viewport = _viewport;
+            _scroll.horizontal = false;
+            _scroll.vertical = false;
+            _scroll.scrollSensitivity = 24f;
+            _scroll.inertia = true;
+            _scroll.decelerationRate = 0.135f;
+            _scroll.movementType = ScrollRect.MovementType.Clamped;
 
             for (var index = 0; index < Capacity; index++)
-                _cards[index] = CreateCard(index);
+                _cards[index] = CreateCard(index, _content);
 
             _built = true;
         }
 
-        private Card CreateCard(int index)
+        private Card CreateCard(int index, Transform parent)
         {
             var root = new GameObject(
                 "Seat" + (index + 1),
@@ -269,7 +448,7 @@ namespace Yahtzee.UI
                 typeof(LayoutElement),
                 typeof(Outline));
             root.layer = gameObject.layer;
-            root.transform.SetParent(transform, false);
+            root.transform.SetParent(parent, false);
 
             var background = root.GetComponent<Image>();
             background.sprite = UiFactory.PillSprite;
@@ -284,7 +463,6 @@ namespace Yahtzee.UI
             ring.enabled = false;
 
             var row = root.GetComponent<HorizontalLayoutGroup>();
-            // Figma: pl-12 pr-6, items centered in 36px pill, gap 8.
             row.padding = new RectOffset(12, 6, 0, 0);
             row.spacing = 8f;
             row.childAlignment = TextAnchor.MiddleLeft;
@@ -294,7 +472,6 @@ namespace Yahtzee.UI
             row.childForceExpandHeight = false;
 
             var element = root.GetComponent<LayoutElement>();
-            // Width follows the header strip; only height stays fixed to the Figma chip.
             element.minWidth = 0f;
             element.preferredWidth = -1f;
             element.flexibleWidth = 1f;
@@ -331,7 +508,7 @@ namespace Yahtzee.UI
             nameLe.flexibleWidth = 1f;
             nameLe.minWidth = 0f;
             nameLe.preferredWidth = -1f;
-            name.overflowMode = TextOverflowModes.Truncate;
+            name.overflowMode = TextOverflowModes.Overflow;
             name.textWrappingMode = TextWrappingModes.NoWrap;
 
             var clockGo = new GameObject("Clock", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
@@ -401,12 +578,24 @@ namespace Yahtzee.UI
                 Ring = ring,
                 Dot = dot,
                 Name = name,
+                NameLe = nameLe,
                 ClockIcon = clockIcon,
                 Timer = timer,
                 Badge = badge,
                 Score = score,
                 Element = element
             };
+        }
+
+        private static void Stretch(RectTransform rect)
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = Vector2.zero;
         }
 
         private sealed class Card
@@ -416,6 +605,7 @@ namespace Yahtzee.UI
             public Outline Ring;
             public Image Dot;
             public TextMeshProUGUI Name;
+            public LayoutElement NameLe;
             public Image ClockIcon;
             public TextMeshProUGUI Timer;
             public Image Badge;

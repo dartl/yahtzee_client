@@ -62,6 +62,10 @@ namespace Yahtzee.UI
             if (_gameplayDriven)
                 return;
 
+            // Idle while menus are up — no tray margin sync from inactive gameplay chrome.
+            if (!GameplayPresentation.Active)
+                return;
+
             if (uiPanel == null || tray == null)
                 TryAutoBind();
 

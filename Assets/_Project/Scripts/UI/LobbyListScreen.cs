@@ -62,6 +62,20 @@ namespace Yahtzee.UI
             QueueRefresh(true);
         }
 
+        /// <summary>Build lobby list chrome while in Online hub — no lobby fetch.</summary>
+        public void Prewarm()
+        {
+            if (_listRoot != null && searchInputField != null && lobbyContainer != null)
+                return;
+
+            var rect = (RectTransform)transform;
+            ApplyOpaqueMenuBackground(rect);
+            if (_listRoot != null)
+                ClearInterface();
+            BuildInterface();
+            Wire();
+        }
+
         private void EnsureInterface()
         {
             var rect = (RectTransform)transform;

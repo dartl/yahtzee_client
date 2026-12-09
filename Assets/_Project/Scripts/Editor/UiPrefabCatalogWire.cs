@@ -83,6 +83,7 @@ namespace Yahtzee.Editor
             dirty |= Assign(ref catalog.btnModeNavRow, "Assets/Prefabs/UI/Controls/BtnModeNavRow.prefab");
             dirty |= Assign(ref catalog.btnModeTutorial, "Assets/Prefabs/UI/Controls/BtnModeTutorial.prefab");
             dirty |= Assign(ref catalog.btnModeBackOutline, "Assets/Prefabs/UI/Controls/BtnModeBackOutline.prefab");
+            dirty |= Assign(ref catalog.btnModeNeutral, "Assets/Prefabs/UI/Controls/BtnModeNeutral.prefab");
             dirty |= Assign(ref catalog.scoreCell, "Assets/Prefabs/UI/Gameplay/ScoreCell.prefab");
             dirty |= Assign(ref catalog.playerChip, "Assets/Prefabs/UI/Gameplay/PlayerChip.prefab");
             dirty |= Assign(ref catalog.playerScoreStrip, "Assets/Prefabs/UI/Gameplay/PlayerScoreStrip.prefab");
@@ -92,6 +93,8 @@ namespace Yahtzee.Editor
             dirty |= Assign(ref catalog.overlayCard, "Assets/Prefabs/UI/Overlays/OverlayCard.prefab");
             dirty |= Assign(ref catalog.overlayConnection, "Assets/Prefabs/UI/Overlays/OverlayConnection.prefab");
             dirty |= Assign(ref catalog.botDifficultyModal, "Assets/Prefabs/UI/Overlays/BotDifficultyModal.prefab");
+            dirty |= Assign(ref catalog.turnHandoffModal, "Assets/Prefabs/UI/Overlays/TurnHandoffModal.prefab");
+            dirty |= Assign(ref catalog.toastNotification, "Assets/Prefabs/UI/Overlays/ToastNotification.prefab");
             dirty |= Assign(ref catalog.diceTrayClassic, "Assets/Prefabs/UI/World/DiceTray_Classic.prefab");
 
             dirty |= Assign(ref catalog.screenMainMenu, "Assets/Prefabs/UI/Screens/Screen_MainMenu.prefab");

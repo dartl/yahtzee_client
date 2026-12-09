@@ -28,6 +28,12 @@ namespace Yahtzee.UI
 
         private void HandleLocaleChanged()
         {
+            InvalidateBuilt();
+        }
+
+        /// <summary>Drop cached hub so the next Prewarm/Show rebuilds with current chrome.</summary>
+        public void InvalidateBuilt()
+        {
             _built = false;
             _passPanel = null;
             if (isActiveAndEnabled)
@@ -43,12 +49,32 @@ namespace Yahtzee.UI
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
             if (!_built)
-                _rebuildQueued = true;
+                Prewarm();
 
             if (_passPanel != null)
                 HidePassPanel(_passPanel);
 
             UiMotion.PopIn(transform);
+        }
+
+        /// <summary>Build the hub off the click path so Offline Mode opens immediately.</summary>
+        public void Prewarm()
+        {
+            if (_built || _rebuildGuard)
+                return;
+
+            Rebuild();
+            _built = true;
+            _rebuildQueued = false;
+        }
+
+        /// <summary>Build Pass &amp; Play player-count sheet during idle so the first open does not hitch.</summary>
+        public void PrewarmPassPanel()
+        {
+            if (_passPanel != null)
+                return;
+
+            _passPanel = CreatePassPanel();
         }
 
         private void LateUpdate()
@@ -60,8 +86,7 @@ namespace Yahtzee.UI
             if (!isActiveAndEnabled || _built)
                 return;
 
-            Rebuild();
-            _built = true;
+            Prewarm();
         }
 
         private void Rebuild()
@@ -90,7 +115,9 @@ namespace Yahtzee.UI
                 OpenTutorial,
                 ReturnToMenu);
 
-            Wire(ModeHubFactory.AddPrimaryCard(shell.Content, new ModeHubFactory.ModeCardSpec
+            var stack = ModeHubFactory.BeginCardStack(shell.Content);
+
+            Wire(ModeHubFactory.AddPrimaryCard(stack, new ModeHubFactory.ModeCardSpec
             {
                 Title = GameText.Get("ui.mode_hub.bot_title"),
                 Description = GameText.Get("ui.mode_hub.bot_desc"),
@@ -102,8 +129,6 @@ namespace Yahtzee.UI
                 TitleTracking = 0.1758f,
                 DescTracking = 0.0137f
             }), OpenBot);
-
-            var stack = ModeHubFactory.BeginCardStack(shell.Content);
 
             Wire(ModeHubFactory.AddSecondaryCard(stack, new ModeHubFactory.ModeCardSpec
             {
@@ -147,8 +172,6 @@ namespace Yahtzee.UI
             Wire(shell.TutorialButton, OpenTutorial);
             Wire(shell.BackButton, ReturnToMenu);
             ModeHubFactory.Finalize(shell);
-
-            _passPanel = CreatePassPanel();
         }
 
         private static void Wire(Button button, UnityEngine.Events.UnityAction action)
@@ -187,6 +210,9 @@ namespace Yahtzee.UI
 
         private void OpenPassPanel()
         {
+            if (_passPanel == null)
+                _passPanel = CreatePassPanel();
+
             if (_passPanel == null)
                 return;
 
@@ -240,24 +266,19 @@ namespace Yahtzee.UI
             var panel = new GameObject("PassPanel", typeof(RectTransform), typeof(Image));
             panel.layer = gameObject.layer;
             panel.transform.SetParent(transform, false);
-            var image = panel.GetComponent<Image>();
-            image.sprite = UiFactory.SolidSprite;
-            image.type = Image.Type.Simple;
-            image.color = UIThemeConfig.Backdrop;
-            image.raycastTarget = true;
             UiFactory.Stretch(panel.GetComponent<RectTransform>());
 
-            var content = UiFactory.BeginScrollForm(panel.transform, out var scroll);
-
-            UiFactory.AddMenuTitle(
-                content,
+            var shell = ModeHubFactory.BeginPassPlay(
+                panel.transform,
                 GameText.Get("ui.mode_hub.pass_panel_title"),
-                GameText.Get("ui.mode_hub.pass_panel_subtitle"));
-            Wire(UiFactory.AddMenuAction(content, GameText.Get("ui.mode_hub.players_2"), true), () => StartPassAndPlay(2));
-            Wire(UiFactory.AddMenuAction(content, GameText.Get("ui.mode_hub.players_3"), false), () => StartPassAndPlay(3));
-            Wire(UiFactory.AddMenuAction(content, GameText.Get("ui.mode_hub.players_4"), false), () => StartPassAndPlay(4));
-            Wire(UiFactory.AddMenuAction(content, GameText.Get("ui.common.back"), false), () => HidePassPanel(panel));
-            UiFactory.FinalizeMenuForm(scroll);
+                GameText.Get("ui.mode_hub.pass_panel_subtitle"),
+                () => HidePassPanel(panel));
+
+            Wire(ModeHubFactory.AddNeutralOption(shell.Content, GameText.Get("ui.mode_hub.players_2")), () => StartPassAndPlay(2));
+            Wire(ModeHubFactory.AddNeutralOption(shell.Content, GameText.Get("ui.mode_hub.players_3")), () => StartPassAndPlay(3));
+            Wire(ModeHubFactory.AddNeutralOption(shell.Content, GameText.Get("ui.mode_hub.players_4")), () => StartPassAndPlay(4));
+            Wire(shell.BackButton, () => HidePassPanel(panel));
+            ModeHubFactory.Finalize(shell);
 
             HidePassPanel(panel);
             return panel;

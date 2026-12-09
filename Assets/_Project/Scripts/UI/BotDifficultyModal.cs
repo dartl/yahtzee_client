@@ -37,6 +37,8 @@ namespace Yahtzee.UI
         [SerializeField] private Button professionalButton;
         [SerializeField] private Button backButton;
 
+        private int _fitFrame = -1;
+
         public Button BeginnerButton => beginnerButton;
         public Button ProfessionalButton => professionalButton;
         public Button BackButton => backButton;
@@ -59,18 +61,11 @@ namespace Yahtzee.UI
 
             if (card != null)
             {
-                var cardImage = card.GetComponent<Image>() ?? card.gameObject.AddComponent<Image>();
-                cardImage.color = CardFace;
-                cardImage.raycastTarget = true;
-                UiFactory.EnsureRoundedImage(card.gameObject).Configure(28f, 308, 490, fullPill: false);
-                UiFactory.EnsureSoftShadow(card.gameObject);
-                var shadows = card.GetComponents<Shadow>();
-                if (shadows != null && shadows.Length > 0)
-                {
-                    shadows[0].effectColor = new Color(0f, 0f, 0f, 0.10f);
-                    shadows[0].effectDistance = new Vector2(0f, -10f);
-                    shadows[0].useGraphicAlpha = true;
-                }
+                DialogModalLayout.ConfigureCardGroup(
+                    card,
+                    new RectOffset(28, 28, 40, 40),
+                    spacing: 0f);
+                DialogModalLayout.ApplyFaceChrome(card, CardFace, 443f);
             }
 
             if (botIcon != null)
@@ -128,13 +123,47 @@ namespace Yahtzee.UI
             StylePillButton(beginnerButton, GameText.Get("ui.bot.beginner"), Accent, AccentDepth, Color.white, primary: true);
             StylePillButton(professionalButton, GameText.Get("ui.bot.pro"), Accent, AccentDepth, Color.white, primary: true);
             StylePillButton(backButton, GameText.Get("ui.common.back"), BackFace, BackDepth, TitleColor, primary: false);
+
+            if (Application.isPlaying && isActiveAndEnabled)
+                FitNow();
+        }
+
+        private void OnEnable()
+        {
+            if (Application.isPlaying)
+                FitNow();
+        }
+
+        private void OnRectTransformDimensionsChange()
+        {
+            if (!isActiveAndEnabled || !Application.isPlaying || card == null)
+                return;
+            if (_fitFrame == Time.frameCount)
+                return;
+            FitNow();
+        }
+
+        /// <summary>Re-measure card against the live host without restyling buttons/icons.</summary>
+        public void RefitToHost()
+        {
+            FitNow();
+        }
+
+        private void FitNow()
+        {
+            if (card == null)
+                return;
+
+            _fitFrame = Time.frameCount;
+            // Always reset collapsed prefab bake (scale 0.55 / height 80) before measuring.
+            card.localScale = Vector3.one;
+            DialogModalLayout.RebuildAndFit(card, transform as RectTransform);
         }
 
 #if UNITY_EDITOR
         private void OnValidate()
         {
-            if (!Application.isPlaying)
-                ApplyFigmaChrome();
+            // Prefab save triggers OnValidate with a detached/zero host — never fit here.
         }
 #endif
 
@@ -144,6 +173,14 @@ namespace Yahtzee.UI
                 return;
             button.onClick.RemoveAllListeners();
             button.onClick.AddListener(action);
+        }
+
+        private static void IgnoreLayout(GameObject target)
+        {
+            if (target == null)
+                return;
+            var le = target.GetComponent<LayoutElement>() ?? target.AddComponent<LayoutElement>();
+            le.ignoreLayout = true;
         }
 
         private static void ClearIconUnderGlow(RectTransform badge)
@@ -181,7 +218,8 @@ namespace Yahtzee.UI
 #endif
         }
 
-        private static void StyleTitle(
+        /// <summary>Shared dialog title/hint styling (Pilot 375 design px).</summary>
+        public static void StyleTitle(
             TextMeshProUGUI label,
             string text,
             float sizePx,
@@ -205,7 +243,8 @@ namespace Yahtzee.UI
             label.raycastTarget = false;
         }
 
-        private static void StylePillButton(
+        /// <summary>Shared dialog pill CTA (Figma 56px full-width).</summary>
+        public static void StylePillButton(
             Button button,
             string caption,
             Color face,
@@ -249,6 +288,7 @@ namespace Yahtzee.UI
             faceImage.color = face;
             faceImage.raycastTarget = false;
             UiFactory.EnsureRoundedImage(faceGo.gameObject).Configure(28f, 252, 56, fullPill: true);
+            IgnoreLayout(faceGo.gameObject);
 
             var ledge = button.transform.Find("DepthLedge");
             if (ledge == null)
@@ -272,6 +312,7 @@ namespace Yahtzee.UI
             ledgeImage.raycastTarget = false;
             UiFactory.EnsureRoundedImage(ledge.gameObject).Configure(28f, 252, 56, fullPill: true);
             ledge.gameObject.SetActive(true);
+            IgnoreLayout(ledge.gameObject);
             // Ledge → face → caption (caption must stay on top for readable text).
             faceGo.SetAsFirstSibling();
             ledge.SetAsFirstSibling();
@@ -286,6 +327,7 @@ namespace Yahtzee.UI
                 captionLabel.characterSpacing = UiFactory.FigmaTracking(0.1f, 17f);
                 captionLabel.alignment = TextAlignmentOptions.Center;
                 captionLabel.textWrappingMode = TextWrappingModes.NoWrap;
+                IgnoreLayout(captionLabel.gameObject);
             }
 
             var le = button.GetComponent<LayoutElement>() ?? button.gameObject.AddComponent<LayoutElement>();

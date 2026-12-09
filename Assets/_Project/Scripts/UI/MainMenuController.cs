@@ -49,12 +49,16 @@ namespace Yahtzee.UI
         }
 
         /// <summary>
-        /// Re-apply profile card metrics after CanvasScaler returns to the menu reference
-        /// (gameplay uses Pilot 375×840 and would otherwise leave oversized TMP/icons).
+        /// Refresh profile card. Full layout only when chrome was rebuilt (scaler/locale);
+        /// otherwise only sync coin/MMR/nickname text.
         /// </summary>
-        public void RefreshMenuChrome()
+        public void RefreshMenuChrome(bool fullLayout = false)
         {
-            EnsureProfileLabels();
+            if (fullLayout || _profileCard == null)
+                EnsureProfileLabels(forceRestyle: true);
+            else
+                EnsureProfileLabels(forceRestyle: false);
+
             SyncBalanceFromNetwork();
         }
 
@@ -366,10 +370,12 @@ namespace Yahtzee.UI
                 mmrText.text = mmr;
         }
 
-        private void EnsureProfileLabels()
+        private void EnsureProfileLabels(bool forceRestyle = true)
         {
+            var created = false;
             if (_profileCard == null)
             {
+                created = true;
                 _profileCard = UiFactory.CreateFramedCard(transform, "ProfileCard");
                 _profileCard.SetSiblingIndex(2);
                 // Player card: left 24, top 28, 394×92 on 442×889
@@ -385,7 +391,16 @@ namespace Yahtzee.UI
                 EnsureCoinsPlus();
             }
 
+            // Coins cell between dividers 133↔258. Left content (Монеты / icon_money) at 138 → pad 5.
+            const float coinsContentLeft = 138f;
+            const float coinsDividerRight = 133f;
+            const float ratingDividerLeft = 258f;
+            const float plusSizeFigma = 28f;
+            var coinsSidePad = coinsContentLeft - coinsDividerRight;
+            var plusLeft = ratingDividerLeft - coinsSidePad - plusSizeFigma;
+
             if (nicknameText == null)
+            {
                 nicknameText = UiFactory.CreateFigmaLabel(
                     _profileCard,
                     "Nickname",
@@ -394,20 +409,13 @@ namespace Yahtzee.UI
                     FontWeight.SemiBold,
                     UIThemeConfig.TextPrimary,
                     TextAlignmentOptions.MidlineLeft);
+                created = true;
+            }
             else
                 nicknameText.transform.SetParent(_profileCard, false);
-            // Nickname | Монеты (chest + value +) | Рейтинг (trophy + value)
-            UiFactory.StyleFigmaTmp(
-                nicknameText,
-                nicknameText.text,
-                15f,
-                FontWeight.SemiBold,
-                UIThemeConfig.TextPrimary,
-                TextAlignmentOptions.MidlineLeft);
-            // Measured from Figma header: Guest | Монеты | Рейтинг
-            UiFactory.PlaceExact(nicknameText.rectTransform, 16f / 394f, 1f - 60f / 92f, 124f / 394f, 1f - 32f / 92f);
 
             if (_balanceLabel == null)
+            {
                 _balanceLabel = UiFactory.CreateFigmaLabel(
                     _profileCard,
                     "BalanceLabel",
@@ -416,31 +424,11 @@ namespace Yahtzee.UI
                     FontWeight.Medium,
                     UIThemeConfig.TextMuted,
                     TextAlignmentOptions.TopLeft);
-            else
-                UiFactory.StyleFigmaTmp(
-                    _balanceLabel,
-                    GameText.Get("ui.menu.coins"),
-                    11f,
-                    FontWeight.Medium,
-                    UIThemeConfig.TextMuted,
-                    TextAlignmentOptions.TopLeft);
-            // Coins cell between dividers 133↔258. Left content (Монеты / icon_money) at 138 → pad 5.
-            // Mirror that pad on the right for the 28px top-up chip.
-            const float coinsContentLeft = 138f;
-            const float coinsDividerRight = 133f;
-            const float ratingDividerLeft = 258f;
-            const float plusSizeFigma = 28f;
-            var coinsSidePad = coinsContentLeft - coinsDividerRight;
-            var plusLeft = ratingDividerLeft - coinsSidePad - plusSizeFigma;
-
-            UiFactory.PlaceExact(
-                _balanceLabel.rectTransform,
-                coinsContentLeft / 394f,
-                1f - 32f / 92f,
-                plusLeft / 394f,
-                1f - 18f / 92f);
+                created = true;
+            }
 
             if (coinBalanceText == null)
+            {
                 coinBalanceText = UiFactory.CreateFigmaLabel(
                     _profileCard,
                     "Coins",
@@ -449,19 +437,81 @@ namespace Yahtzee.UI
                     FontWeight.SemiBold,
                     UIThemeConfig.TextPrimary,
                     TextAlignmentOptions.MidlineLeft);
+                created = true;
+            }
             else
-            {
                 coinBalanceText.transform.SetParent(_profileCard, false);
-                UiFactory.StyleFigmaTmp(
-                    coinBalanceText,
-                    coinBalanceText.text,
+
+            if (_ratingLabel == null)
+            {
+                _ratingLabel = UiFactory.CreateFigmaLabel(
+                    _profileCard,
+                    "RatingLabel",
+                    GameText.Get("ui.menu.rating"),
+                    11f,
+                    FontWeight.Medium,
+                    UIThemeConfig.TextMuted,
+                    TextAlignmentOptions.TopLeft);
+                created = true;
+            }
+
+            if (mmrText == null)
+            {
+                mmrText = UiFactory.CreateFigmaLabel(
+                    _profileCard,
+                    "Mmr",
+                    "0",
                     19f,
                     FontWeight.SemiBold,
                     UIThemeConfig.TextPrimary,
                     TextAlignmentOptions.MidlineLeft);
+                created = true;
+            }
+            else
+                mmrText.transform.SetParent(_profileCard, false);
+
+            // Fast path: labels already placed — only refresh locale-bound captions.
+            if (!forceRestyle && !created)
+            {
+                if (_balanceLabel != null)
+                    _balanceLabel.text = GameText.Get("ui.menu.coins");
+                if (_ratingLabel != null)
+                    _ratingLabel.text = GameText.Get("ui.menu.rating");
+                return;
             }
 
-            // Coins / MMR badges — slightly smaller than row/tile icons.
+            // Nickname | Монеты (chest + value +) | Рейтинг (trophy + value)
+            UiFactory.StyleFigmaTmp(
+                nicknameText,
+                nicknameText.text,
+                15f,
+                FontWeight.SemiBold,
+                UIThemeConfig.TextPrimary,
+                TextAlignmentOptions.MidlineLeft);
+            UiFactory.PlaceExact(nicknameText.rectTransform, 16f / 394f, 1f - 60f / 92f, 124f / 394f, 1f - 32f / 92f);
+
+            UiFactory.StyleFigmaTmp(
+                _balanceLabel,
+                GameText.Get("ui.menu.coins"),
+                11f,
+                FontWeight.Medium,
+                UIThemeConfig.TextMuted,
+                TextAlignmentOptions.TopLeft);
+            UiFactory.PlaceExact(
+                _balanceLabel.rectTransform,
+                coinsContentLeft / 394f,
+                1f - 32f / 92f,
+                plusLeft / 394f,
+                1f - 18f / 92f);
+
+            UiFactory.StyleFigmaTmp(
+                coinBalanceText,
+                coinBalanceText.text,
+                19f,
+                FontWeight.SemiBold,
+                UIThemeConfig.TextPrimary,
+                TextAlignmentOptions.MidlineLeft);
+
             var valueIconSize = UiFactory.FigmaPx(20f);
             if (_coinIcon != null)
                 _coinIcon.preserveAspect = true;
@@ -474,45 +524,22 @@ namespace Yahtzee.UI
                 1f - 40f / 92f);
             PlacePlusChip(_coinsPlusButton, plusLeft / 394f, 56f / 92f, UiFactory.FigmaPx(plusSizeFigma));
 
-            if (_ratingLabel == null)
-                _ratingLabel = UiFactory.CreateFigmaLabel(
-                    _profileCard,
-                    "RatingLabel",
-                    GameText.Get("ui.menu.rating"),
-                    11f,
-                    FontWeight.Medium,
-                    UIThemeConfig.TextMuted,
-                    TextAlignmentOptions.TopLeft);
-            else
-                UiFactory.StyleFigmaTmp(
-                    _ratingLabel,
-                    GameText.Get("ui.menu.rating"),
-                    11f,
-                    FontWeight.Medium,
-                    UIThemeConfig.TextMuted,
-                    TextAlignmentOptions.TopLeft);
+            UiFactory.StyleFigmaTmp(
+                _ratingLabel,
+                GameText.Get("ui.menu.rating"),
+                11f,
+                FontWeight.Medium,
+                UIThemeConfig.TextMuted,
+                TextAlignmentOptions.TopLeft);
             UiFactory.PlaceExact(_ratingLabel.rectTransform, 272f / 394f, 1f - 32f / 92f, 0.98f, 1f - 18f / 92f);
 
-            if (mmrText == null)
-                mmrText = UiFactory.CreateFigmaLabel(
-                    _profileCard,
-                    "Mmr",
-                    "0",
-                    19f,
-                    FontWeight.SemiBold,
-                    UIThemeConfig.TextPrimary,
-                    TextAlignmentOptions.MidlineLeft);
-            else
-            {
-                mmrText.transform.SetParent(_profileCard, false);
-                UiFactory.StyleFigmaTmp(
-                    mmrText,
-                    mmrText.text,
-                    19f,
-                    FontWeight.SemiBold,
-                    UIThemeConfig.TextPrimary,
-                    TextAlignmentOptions.MidlineLeft);
-            }
+            UiFactory.StyleFigmaTmp(
+                mmrText,
+                mmrText.text,
+                19f,
+                FontWeight.SemiBold,
+                UIThemeConfig.TextPrimary,
+                TextAlignmentOptions.MidlineLeft);
 
             if (_ratingIcon != null)
             {

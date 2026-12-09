@@ -62,6 +62,14 @@ namespace Yahtzee.Core
             if (Screen.width == _viewWidth && Screen.height == _viewHeight)
                 return;
 
+            // Menus: ignore Game-view / editor resize — border rebuild is gameplay-only.
+            if (!GameplayPresentation.Active)
+            {
+                _viewWidth = Screen.width;
+                _viewHeight = Screen.height;
+                return;
+            }
+
             AdjustBordersToViewport();
         }
 

@@ -226,8 +226,10 @@ namespace Yahtzee.UI
 
             tex.SetPixels32(pixels);
             tex.Apply(false, !Application.isEditor);
+            tex.hideFlags = HideFlags.HideAndDontSave;
             _ringSprite = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
             _ringSprite.name = "MatchmakingRadarRing";
+            _ringSprite.hideFlags = HideFlags.HideAndDontSave;
             return _ringSprite;
         }
     }

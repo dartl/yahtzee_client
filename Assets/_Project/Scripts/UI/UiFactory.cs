@@ -3755,8 +3755,31 @@ namespace Yahtzee.UI
 		}
 		val.SetPixels32(array);
 		val.Apply(false, !Application.isEditor);
+		MarkRuntimeTexture(val);
 		Vector4 val2 = new Vector4((float)radius, (float)radius, (float)radius, (float)radius);
-		return Sprite.Create(val, new Rect(0f, 0f, (float)width, (float)height), new Vector2(0.5f, 0.5f), 100f, 0u, (SpriteMeshType)0, val2);
+		var sprite = Sprite.Create(val, new Rect(0f, 0f, (float)width, (float)height), new Vector2(0.5f, 0.5f), 100f, 0u, (SpriteMeshType)0, val2);
+		MarkRuntimeSprite(sprite);
+		return sprite;
+        }
+
+        /// <summary>
+        /// Runtime atlases must never serialize into scenes/prefabs — otherwise SampleScene
+        /// balloons with multi‑hundred‑MB _typelessdata blobs on every editor save.
+        /// </summary>
+        public static void MarkRuntimeTexture(Texture texture)
+        {
+	        if ((UnityEngine.Object)(object)texture == (UnityEngine.Object)null)
+		        return;
+	        ((UnityEngine.Object)texture).hideFlags = HideFlags.HideAndDontSave;
+        }
+
+        public static void MarkRuntimeSprite(Sprite sprite)
+        {
+	        if ((UnityEngine.Object)(object)sprite == (UnityEngine.Object)null)
+		        return;
+	        ((UnityEngine.Object)sprite).hideFlags = HideFlags.HideAndDontSave;
+	        if ((UnityEngine.Object)(object)sprite.texture != (UnityEngine.Object)null)
+		        MarkRuntimeTexture(sprite.texture);
         }
 
         private static Sprite BuildSolidSprite(int size)
@@ -3779,7 +3802,10 @@ namespace Yahtzee.UI
 		}
 		val.SetPixels32(array);
 		val.Apply(false, true);
-		return Sprite.Create(val, new Rect(0f, 0f, (float)size, (float)size), new Vector2(0.5f, 0.5f), 100f, 0u, (SpriteMeshType)0, Vector4.zero);
+		MarkRuntimeTexture(val);
+		var sprite = Sprite.Create(val, new Rect(0f, 0f, (float)size, (float)size), new Vector2(0.5f, 0.5f), 100f, 0u, (SpriteMeshType)0, Vector4.zero);
+		MarkRuntimeSprite(sprite);
+		return sprite;
 	}
 
 	private static float RoundCoverage(float px, float py, int width, int height, int radius)
@@ -3838,7 +3864,10 @@ namespace Yahtzee.UI
 		}
 		val.SetPixels32(array);
 		val.Apply(false, true);
-		return Sprite.Create(val, new Rect(0f, 0f, (float)width, (float)height), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeTexture(val);
+		var felt = Sprite.Create(val, new Rect(0f, 0f, (float)width, (float)height), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeSprite(felt);
+		return felt;
         }
 
         private static Sprite BuildVignette(int size)
@@ -3867,7 +3896,10 @@ namespace Yahtzee.UI
 		}
 		val.SetPixels32(array);
 		val.Apply(false, true);
-		return Sprite.Create(val, new Rect(0f, 0f, (float)size, (float)size), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeTexture(val);
+		var runtimeSprite = Sprite.Create(val, new Rect(0f, 0f, (float)size, (float)size), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeSprite(runtimeSprite);
+		return runtimeSprite;
         }
 
         private static Sprite BuildMenuIcon(string key)
@@ -3895,7 +3927,10 @@ namespace Yahtzee.UI
 		}
 		val.SetPixels32(array);
 		val.Apply(false, true);
-		return Sprite.Create(val, new Rect(0f, 0f, 128f, 128f), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeTexture(val);
+		var runtimeSprite = Sprite.Create(val, new Rect(0f, 0f, 128f, 128f), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeSprite(runtimeSprite);
+		return runtimeSprite;
         }
 
         private static float IconCoverage(string key, float x, float y, float center)
@@ -4087,7 +4122,10 @@ namespace Yahtzee.UI
 		}
 		val.SetPixels32(array);
 		val.Apply(false, true);
-		return Sprite.Create(val, new Rect(0f, 0f, (float)size, (float)size), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeTexture(val);
+		var runtimeSprite = Sprite.Create(val, new Rect(0f, 0f, (float)size, (float)size), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeSprite(runtimeSprite);
+		return runtimeSprite;
         }
 
         private static Sprite BuildDiamond(int size)
@@ -4115,7 +4153,10 @@ namespace Yahtzee.UI
 		}
 		val.SetPixels32(array);
 		val.Apply(false, true);
-		return Sprite.Create(val, new Rect(0f, 0f, (float)size, (float)size), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeTexture(val);
+		var runtimeSprite = Sprite.Create(val, new Rect(0f, 0f, (float)size, (float)size), new Vector2(0.5f, 0.5f), 100f);
+		MarkRuntimeSprite(runtimeSprite);
+		return runtimeSprite;
         }
 
         public static void Place(RectTransform rect, float xMin, float yMin, float xMax, float yMax)

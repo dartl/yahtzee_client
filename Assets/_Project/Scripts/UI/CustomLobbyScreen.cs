@@ -1,9 +1,10 @@
 using System;
+using System.Collections;
 using System.Globalization;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using Yahtzee.Core;
-using Yahtzee.Feedback;
 using Yahtzee.Localization;
 using Yahtzee.Network;
 
@@ -13,70 +14,105 @@ namespace Yahtzee.UI
     {
         public override ScreenType Type => ScreenType.CustomLobby;
 
-        private static Color SelectedColor => UIThemeConfig.ButtonAccent;
         private static readonly int[] TurnChoices = { 30, 60, 90, 120 };
         private static readonly int[] GraceDayChoices = { 1, 2, 3 };
+        private const int RoomNameLimit = 20;
 
         private int _players = 2;
         private int _turnSeconds = 60;
         private int _graceDays = 2;
         private bool _asyncMode;
-        private Text _status;
+        private TextMeshProUGUI _status;
+        private TextMeshProUGUI _summaryLine;
+        private TextMeshProUGUI _paceHint;
+        private TextMeshProUGUI _timeHint;
+        private TextMeshProUGUI _nameCounter;
         private Button _createButton;
-        private InputField _roomNameInput;
-        private InputField _passwordInput;
+        private TMP_InputField _roomNameInput;
+        private TMP_InputField _passwordInput;
+        private Image _passwordEyeIcon;
+        private bool _passwordVisible;
         private Button[] _playerButtons;
         private Button[] _modeButtons;
         private Button[] _timeButtons;
         private Button[] _graceButtons;
-        private GameObject _timeRow;
-        private GameObject _graceRow;
-        private Text _timeCaption;
-        private Text _graceCaption;
+        private GameObject _timeBlock;
+        private GameObject _graceBlock;
         private bool _busy;
         private bool _built;
         private bool _layoutLandscape = true;
+        private Coroutine _rebuildRoutine;
+        private ScrollRect _formScroll;
 
         public override void Show()
         {
             base.Show();
-            var rect = (RectTransform)transform;
-            UiFactory.EnsureScreenFillsCanvas(rect);
-            ApplyOpaqueMenuBackground(rect);
+            LobbyChrome.PaintPage(transform);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
-
-            if (!_built || rect.rect.width < 80f)
-            {
-                Rebuild();
-                _built = true;
-                _layoutLandscape = Screen.width > Screen.height;
-            }
-
-            RefreshStatus();
+            // Always rebuild on show — Prewarm runs with an inactive/zero rect and collapses the settings scroll.
+            if (_rebuildRoutine != null)
+                StopCoroutine(_rebuildRoutine);
+            _rebuildRoutine = StartCoroutine(RebuildAfterLayout());
             UiMotion.PopIn(transform);
         }
 
-        /// <summary>Build create-lobby form while in Online hub — no network create.</summary>
+        /// <summary>No-op: create form must build with a live rect in <see cref="Show"/>.</summary>
         public void Prewarm()
         {
-            if (_built)
-                return;
+            LobbyChrome.PaintPage(transform);
+        }
 
-            ApplyOpaqueMenuBackground((RectTransform)transform);
+        private IEnumerator RebuildAfterLayout()
+        {
+            // Wait until the screen has a real rect (same frame as SwitchToScreen is often 0×0).
+            for (var i = 0; i < 4; i++)
+            {
+                var rect = (RectTransform)transform;
+                if (rect.rect.width >= 80f && rect.rect.height >= 200f)
+                    break;
+                yield return null;
+            }
+
             Rebuild();
             _built = true;
             _layoutLandscape = Screen.width > Screen.height;
-        }
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            if (_formScroll != null && _formScroll.content != null)
+            {
+                var contentRt = _formScroll.content;
+                LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
+                var contentH = Mathf.Max(
+                    UiFactory.FigmaPx(400f),
+                    LayoutUtility.GetPreferredHeight(contentRt));
+                contentRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, contentH);
+                LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)_formScroll.transform);
+                _formScroll.verticalNormalizedPosition = 1f;
+            }
 
-        private static void ApplyOpaqueMenuBackground(RectTransform screen)
-        {
-            UiFactory.ApplyOpaqueMenuBackground(screen);
+            RefreshSummary();
+            _rebuildRoutine = null;
         }
 
         private void Rebuild()
         {
+            _formScroll = null;
+            _timeBlock = null;
+            _graceBlock = null;
+            _playerButtons = null;
+            _modeButtons = null;
+            _timeButtons = null;
+            _graceButtons = null;
+            _roomNameInput = null;
+            _passwordInput = null;
+            _createButton = null;
+            _summaryLine = null;
+            _status = null;
+            _paceHint = null;
+            _timeHint = null;
+            _nameCounter = null;
             UiFactory.ClearContent(transform);
-            ApplyOpaqueMenuBackground((RectTransform)transform);
+            LobbyChrome.PaintPage(transform);
             Build();
         }
 
@@ -84,20 +120,20 @@ namespace Yahtzee.UI
         {
             if (_busy)
             {
-                ScreenFeedback.SetInfo(_status, "ui.lobby.busy_create");
+                SetStatus(GameText.Get("ui.lobby.busy_create"), LobbyChrome.TextMuted);
                 return;
             }
 
             if (NetworkManager.Instance == null || !NetworkManager.Instance.IsAuthenticated)
             {
-                ScreenFeedback.SetErrorKey(_status, "ui.lobby.no_auth");
+                SetStatus(GameText.Get("ui.lobby.no_auth"), LobbyChrome.Error);
                 return;
             }
 
             _busy = true;
             if (_createButton != null)
                 _createButton.interactable = false;
-            ScreenFeedback.SetInfo(_status, "ui.lobby.creating");
+            SetStatus(GameText.Get("ui.lobby.creating"), LobbyChrome.TextMuted);
 
             try
             {
@@ -110,7 +146,6 @@ namespace Yahtzee.UI
                 }
                 catch (NetworkException first) when (first.ErrorCode == ApiErrorCode.AlreadyInLobby)
                 {
-                    // Stale lobby seat from a previous room — leave and retry once.
                     await TryLeaveStaleLobby();
                     match = await CreateLobbyRequest(password, roomName);
                 }
@@ -120,7 +155,7 @@ namespace Yahtzee.UI
 
                 if (match == null || match.Id <= 0)
                 {
-                    ScreenFeedback.SetErrorKey(_status, "ui.lobby.server_empty");
+                    SetStatus(GameText.Get("ui.lobby.server_empty"), LobbyChrome.Error);
                     return;
                 }
 
@@ -136,12 +171,12 @@ namespace Yahtzee.UI
                     return;
                 }
 
-                ScreenFeedback.SetErrorKey(_status, "ui.lobby.waiting_missing");
+                SetStatus(GameText.Get("ui.lobby.waiting_missing"), LobbyChrome.Error);
             }
             catch (Exception exception)
             {
                 Debug.LogWarning("Yahtzee create lobby: " + exception.Message);
-                ScreenFeedback.SetError(_status, exception);
+                SetStatus(GameText.FromException(exception), LobbyChrome.Error);
             }
             finally
             {
@@ -196,250 +231,626 @@ namespace Yahtzee.UI
         private void SelectPlayers(int count)
         {
             _players = count;
-            Paint(_playerButtons, count.ToString(CultureInfo.InvariantCulture));
-            RefreshStatus();
+            PaintPlayers();
+            RefreshSummary();
         }
 
         private void SelectMode(bool asyncMode)
         {
             _asyncMode = asyncMode;
-            Paint(_modeButtons, asyncMode ? "async" : "realtime");
-            if (_timeRow != null)
-                _timeRow.SetActive(!asyncMode);
-            if (_timeCaption != null)
-                _timeCaption.gameObject.SetActive(!asyncMode);
-            if (_graceRow != null)
-                _graceRow.SetActive(asyncMode);
-            if (_graceCaption != null)
-                _graceCaption.gameObject.SetActive(asyncMode);
-            RefreshStatus();
+            PaintModes();
+            if (_timeBlock != null)
+                _timeBlock.SetActive(!asyncMode);
+            if (_graceBlock != null)
+                _graceBlock.SetActive(asyncMode);
+            if (_paceHint != null)
+            {
+                _paceHint.text = GameText.Get(asyncMode
+                    ? "ui.lobby.hint_pace_async"
+                    : "ui.lobby.hint_pace_live");
+            }
+
+            RefreshSummary();
         }
 
         private void SelectTurn(int seconds)
         {
             _turnSeconds = seconds;
-            Paint(_timeButtons, seconds.ToString(CultureInfo.InvariantCulture));
-            RefreshStatus();
+            PaintTurns();
+            RefreshSummary();
         }
 
         private void SelectGraceDays(int days)
         {
             _graceDays = days;
-            Paint(_graceButtons, days.ToString(CultureInfo.InvariantCulture));
-            RefreshStatus();
+            PaintGrace();
+            RefreshSummary();
         }
 
-        private void RefreshStatus()
+        private void RefreshSummary()
         {
-            if (_asyncMode)
+            if (_summaryLine != null)
             {
-                ScreenFeedback.SetInfo(
-                    _status,
-                    "ui.lobby.hint_async",
+                var pace = GameText.Get(_asyncMode ? "ui.lobby.mode_async" : "ui.lobby.mode_realtime");
+                var time = _asyncMode
+                    ? GameText.Format("ui.lobby.summary_days", _graceDays.ToString(CultureInfo.InvariantCulture))
+                    : GameText.Format("ui.lobby.summary_seconds", _turnSeconds.ToString(CultureInfo.InvariantCulture));
+                var access = string.IsNullOrWhiteSpace(_passwordInput != null ? _passwordInput.text : null)
+                    ? GameText.Get("ui.lobby.summary_open")
+                    : GameText.Get("ui.lobby.summary_locked");
+                _summaryLine.text = GameText.Format(
+                    "ui.lobby.summary_line",
                     _players.ToString(CultureInfo.InvariantCulture),
-                    _graceDays.ToString(CultureInfo.InvariantCulture));
-                return;
+                    pace,
+                    time,
+                    access);
             }
 
-            ScreenFeedback.SetInfo(
-                _status,
-                "ui.lobby.hint_players",
-                _players.ToString(CultureInfo.InvariantCulture),
-                _turnSeconds.ToString(CultureInfo.InvariantCulture));
+            if (_status != null && string.IsNullOrEmpty(_status.text))
+                SetStatus(string.Empty, LobbyChrome.TextMuted);
+
+            UpdateNameCounter();
         }
 
-        private static void Paint(Button[] buttons, string selected)
+        private void SetStatus(string text, Color color)
         {
-            if (buttons == null)
+            if (_status == null)
                 return;
+            _status.color = color;
+            _status.text = text ?? string.Empty;
+        }
 
-            for (var index = 0; index < buttons.Length; index++)
+        private void UpdateNameCounter()
+        {
+            if (_nameCounter == null)
+                return;
+            var len = _roomNameInput != null ? _roomNameInput.text.Length : 0;
+            _nameCounter.text = GameText.Format(
+                "ui.lobby.room_name_counter",
+                len.ToString(CultureInfo.InvariantCulture),
+                RoomNameLimit.ToString(CultureInfo.InvariantCulture));
+        }
+
+        private void PaintPlayers()
+        {
+            if (_playerButtons == null)
+                return;
+            for (var i = 0; i < _playerButtons.Length; i++)
             {
-                var button = buttons[index];
-                if (button == null)
-                    continue;
+                var count = i + 2;
+                LobbyChrome.PaintChip(_playerButtons[i], count == _players, true);
+            }
+        }
 
-                if (button.name == selected)
-                    UiFactory.StyleAccent(button);
-                else
-                    UiFactory.StyleGlass(button);
+        private void PaintModes()
+        {
+            if (_modeButtons == null || _modeButtons.Length < 2)
+                return;
+            LobbyChrome.PaintChip(_modeButtons[0], !_asyncMode, false);
+            LobbyChrome.PaintChip(_modeButtons[1], _asyncMode, false);
+            var liveLabel = _modeButtons[0].transform.Find("Face/Copy/Title")?.GetComponent<TextMeshProUGUI>();
+            var asyncLabel = _modeButtons[1].transform.Find("Face/Copy/Title")?.GetComponent<TextMeshProUGUI>();
+            if (liveLabel != null)
+                liveLabel.color = !_asyncMode ? Color.white : LobbyChrome.TextDark;
+            if (asyncLabel != null)
+                asyncLabel.color = _asyncMode ? Color.white : LobbyChrome.TextDark;
+        }
+
+        private void PaintTurns()
+        {
+            if (_timeButtons == null)
+                return;
+            for (var i = 0; i < _timeButtons.Length; i++)
+            {
+                var value = TurnChoices[i];
+                LobbyChrome.PaintChip(_timeButtons[i], value == _turnSeconds, false);
+                var label = _timeButtons[i].transform.Find("Face/Copy/Title")?.GetComponent<TextMeshProUGUI>();
+                if (label != null)
+                    label.color = value == _turnSeconds ? Color.white : LobbyChrome.TextDark;
+            }
+        }
+
+        private void PaintGrace()
+        {
+            if (_graceButtons == null)
+                return;
+            for (var i = 0; i < _graceButtons.Length; i++)
+            {
+                var value = GraceDayChoices[i];
+                LobbyChrome.PaintChip(_graceButtons[i], value == _graceDays, false);
+                var label = _graceButtons[i].transform.Find("Face/Copy/Title")?.GetComponent<TextMeshProUGUI>();
+                if (label != null)
+                    label.color = value == _graceDays ? Color.white : LobbyChrome.TextDark;
             }
         }
 
         private void Build()
         {
-            var content = UiFactory.BeginScrollForm(transform, out var scroll);
-            var row = UiFactory.MenuActionHeight;
+            var shell = new GameObject("CreateForm", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            shell.layer = gameObject.layer;
+            shell.transform.SetParent(transform, false);
+            UiFactory.Stretch(shell.GetComponent<RectTransform>());
+            var shellLayout = shell.GetComponent<VerticalLayoutGroup>();
+            shellLayout.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(20f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(20f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(40f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
+            shellLayout.spacing = UiFactory.FigmaPx(16f);
+            shellLayout.childAlignment = TextAnchor.UpperCenter;
+            shellLayout.childControlWidth = true;
+            shellLayout.childControlHeight = true;
+            shellLayout.childForceExpandWidth = true;
+            shellLayout.childForceExpandHeight = false;
 
-            UiFactory.AddMenuTitle(content, GameText.Get("ui.lobby.create_title"), GameText.Get("ui.lobby.create_subtitle"));
-            AddCaption(content, GameText.Get("ui.lobby.room_name"));
-            _roomNameInput = AddLineField(content, "RoomName", GameText.Get("ui.common.optional"), InputField.ContentType.Standard);
-            _roomNameInput.characterLimit = 32;
-            UiFactory.SizeMenuAction(_roomNameInput.GetComponent<RectTransform>(), row);
+            var title = UiFactory.CreateFigmaLabel(
+                shell.transform, "Title", GameText.Get("ui.lobby.create_title"),
+                36f, LobbyChrome.ExtraBold, LobbyChrome.Accent, TextAlignmentOptions.Center, -0.5f);
+            title.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(44f);
 
-            AddCaption(content, GameText.Get("ui.lobby.player_count"));
-            _playerButtons = PlaceChoiceRow(content, new[] { "2", "3", "4" }, row,
-                value => SelectPlayers(int.Parse(value, CultureInfo.InvariantCulture)));
-            Paint(_playerButtons, "2");
+            // Settings live in a normal VLG body — ScrollRect+Mask was eating the form (empty middle).
+            // Scroll only the body; content height is forced after build so sections stay visible.
+            var scrollGo = new GameObject("Scroll", typeof(RectTransform), typeof(ScrollRect), typeof(LayoutElement));
+            scrollGo.layer = gameObject.layer;
+            scrollGo.transform.SetParent(shell.transform, false);
+            var scrollLe = scrollGo.GetComponent<LayoutElement>();
+            scrollLe.flexibleHeight = 1f;
+            scrollLe.preferredHeight = 0f;
+            scrollLe.minHeight = UiFactory.FigmaPx(200f);
+            scrollLe.layoutPriority = 1;
+            var scroll = scrollGo.GetComponent<ScrollRect>();
+            _formScroll = scroll;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 40f;
 
-            AddCaption(content, GameText.Get("ui.lobby.play_mode"));
-            _modeButtons = PlaceNamedChoiceRow(
-                content,
-                new[]
-                {
-                    ("realtime", GameText.Get("ui.lobby.mode_realtime")),
-                    ("async", GameText.Get("ui.lobby.mode_async")),
-                },
-                row,
-                value => SelectMode(value == "async"));
-            Paint(_modeButtons, "realtime");
+            var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
+            viewport.layer = gameObject.layer;
+            viewport.transform.SetParent(scrollGo.transform, false);
+            UiFactory.Stretch(viewport.GetComponent<RectTransform>());
+            var viewportImg = viewport.GetComponent<Image>();
+            viewportImg.sprite = UiFactory.SolidSprite;
+            viewportImg.color = new Color(1f, 1f, 1f, 0.001f);
+            viewportImg.raycastTarget = true;
 
-            _timeCaption = AddCaption(content, GameText.Get("ui.lobby.turn_seconds"));
-            var captions = new string[TurnChoices.Length];
-            for (var index = 0; index < TurnChoices.Length; index++)
-                captions[index] = TurnChoices[index].ToString(CultureInfo.InvariantCulture);
-            _timeButtons = PlaceChoiceRow(content, captions, row,
-                value => SelectTurn(int.Parse(value, CultureInfo.InvariantCulture)),
-                out _timeRow);
-            Paint(_timeButtons, "60");
+            var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            content.layer = gameObject.layer;
+            content.transform.SetParent(viewport.transform, false);
+            var contentRt = content.GetComponent<RectTransform>();
+            contentRt.anchorMin = new Vector2(0f, 1f);
+            contentRt.anchorMax = new Vector2(1f, 1f);
+            contentRt.pivot = new Vector2(0.5f, 1f);
+            contentRt.anchoredPosition = Vector2.zero;
+            contentRt.sizeDelta = new Vector2(0f, 0f);
+            var contentLayout = content.GetComponent<VerticalLayoutGroup>();
+            contentLayout.spacing = UiFactory.FigmaPx(24f);
+            contentLayout.padding = new RectOffset(0, 0, 0, Mathf.RoundToInt(UiFactory.FigmaPx(8f)));
+            contentLayout.childAlignment = TextAnchor.UpperCenter;
+            contentLayout.childControlWidth = true;
+            contentLayout.childControlHeight = true;
+            contentLayout.childForceExpandWidth = true;
+            contentLayout.childForceExpandHeight = false;
+            scroll.viewport = viewport.GetComponent<RectTransform>();
+            scroll.content = contentRt;
 
-            _graceCaption = AddCaption(content, GameText.Get("ui.lobby.turn_days"));
-            var dayCaptions = new string[GraceDayChoices.Length];
-            for (var index = 0; index < GraceDayChoices.Length; index++)
-                dayCaptions[index] = GraceDayChoices[index].ToString(CultureInfo.InvariantCulture);
-            _graceButtons = PlaceChoiceRow(content, dayCaptions, row,
-                value => SelectGraceDays(int.Parse(value, CultureInfo.InvariantCulture)),
-                out _graceRow);
-            Paint(_graceButtons, "2");
+            BuildNameSection(content.transform);
+            BuildPlayersSection(content.transform);
+            BuildPaceSection(content.transform);
+            BuildTimeSection(content.transform);
+            BuildGraceSection(content.transform);
+            BuildPasswordSection(content.transform);
+
+            _status = UiFactory.CreateFigmaLabel(
+                content.transform, "Status", string.Empty,
+                12f, FontWeight.Bold, LobbyChrome.TextMuted, TextAlignmentOptions.Center);
+            _status.enableWordWrapping = true;
+            _status.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(20f);
+
+            BuildFooter(shell.transform);
             SelectMode(false);
+            PaintPlayers();
+            PaintTurns();
+            PaintGrace();
+            RefreshSummary();
 
-            AddCaption(content, GameText.Get("ui.lobby.password_caption"));
-            _passwordInput = AddLineField(content, "RoomPassword", GameText.Get("ui.common.optional"), InputField.ContentType.Password);
-            UiFactory.SizeMenuAction(_passwordInput.GetComponent<RectTransform>(), row);
-
-            _status = UiFactory.CreateLabel(content, "Status", string.Empty, 22, TextAnchor.MiddleCenter);
-            _status.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _status.verticalOverflow = VerticalWrapMode.Overflow;
-            _status.color = UIThemeConfig.TextMuted;
-            UiFactory.SizeMenuRow(_status.rectTransform, 56f);
-
-            _createButton = UiFactory.AddMenuAction(content, GameText.Get("ui.lobby.create_room"), true);
-            _createButton.onClick.AddListener(CreateLobby);
-
-            var back = UiFactory.AddMenuAction(content, GameText.Get("ui.lobby.back_to_list"), false);
-            back.onClick.AddListener(ReturnToList);
-
-            UiFactory.FinalizeMenuForm(scroll);
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
+            var contentH = Mathf.Max(
+                UiFactory.FigmaPx(400f),
+                LayoutUtility.GetPreferredHeight(contentRt));
+            contentRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, contentH);
+            scroll.verticalNormalizedPosition = 1f;
         }
 
-        private static Text AddCaption(Transform parent, string text)
+        private void BuildNameSection(Transform parent)
         {
-            return UiFactory.AddMenuCaption(parent, text);
+            var block = Section(parent, "Name");
+            var header = new GameObject("Header", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            header.layer = gameObject.layer;
+            header.transform.SetParent(block, false);
+            header.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(20f);
+            var h = header.GetComponent<HorizontalLayoutGroup>();
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = false;
+            h.childForceExpandWidth = false;
+            UiFactory.CreateFigmaLabel(
+                header.transform, "Label", GameText.Get("ui.lobby.room_name"),
+                14f, LobbyChrome.ExtraBold, LobbyChrome.TextMuted, TextAlignmentOptions.MidlineLeft);
+            var spacer = new GameObject("Spacer", typeof(RectTransform), typeof(LayoutElement));
+            spacer.transform.SetParent(header.transform, false);
+            spacer.GetComponent<LayoutElement>().flexibleWidth = 1f;
+            _nameCounter = UiFactory.CreateFigmaLabel(
+                header.transform, "Counter", "0 / 20",
+                11f, FontWeight.Bold, LobbyChrome.TextHint, TextAlignmentOptions.MidlineRight);
+
+            _roomNameInput = LobbyChrome.CreateField(
+                block, "RoomName", GameText.Get("ui.common.optional"), 56f, LobbyChrome.White);
+            var nameFieldLe = _roomNameInput.GetComponent<LayoutElement>() ?? _roomNameInput.gameObject.AddComponent<LayoutElement>();
+            nameFieldLe.preferredHeight = UiFactory.FigmaPx(56f);
+            nameFieldLe.minHeight = nameFieldLe.preferredHeight;
+            nameFieldLe.flexibleHeight = 0f;
+            LobbyChrome.AddHardDepth(_roomNameInput.gameObject.transform, LobbyChrome.SoftDepth, 16f, 335, 56);
+            _roomNameInput.characterLimit = RoomNameLimit;
+            _roomNameInput.onValueChanged.AddListener(_ =>
+            {
+                UpdateNameCounter();
+                RefreshSummary();
+            });
         }
 
-        private static Button[] PlaceChoiceRow(
-            Transform parent,
-            string[] captions,
-            float height,
-            Action<string> select)
+        private void BuildPlayersSection(Transform parent)
         {
-            return PlaceChoiceRow(parent, captions, height, select, out _);
+            var block = Section(parent, "Players");
+            Caption(block, GameText.Get("ui.lobby.player_count"));
+            var row = ChipRow(block, "PlayerRow", 64f);
+            var labels = new[]
+            {
+                GameText.Get("ui.lobby.player_duel"),
+                GameText.Get("ui.lobby.player_trio"),
+                GameText.Get("ui.lobby.player_table"),
+            };
+            _playerButtons = new Button[3];
+            for (var i = 0; i < 3; i++)
+            {
+                var count = i + 2;
+                _playerButtons[i] = LobbyChrome.CreateLabeledChip(
+                    row, count.ToString(CultureInfo.InvariantCulture),
+                    count.ToString(CultureInfo.InvariantCulture),
+                    labels[i].ToUpperInvariant(),
+                    64f,
+                    count == _players,
+                    () => SelectPlayers(count));
+            }
         }
 
-        private static Button[] PlaceChoiceRow(
-            Transform parent,
-            string[] captions,
-            float height,
-            Action<string> select,
-            out GameObject rowRoot)
+        private void BuildPaceSection(Transform parent)
         {
-            var named = new (string key, string label)[captions.Length];
-            for (var index = 0; index < captions.Length; index++)
-                named[index] = (captions[index], captions[index]);
-            return PlaceNamedChoiceRow(parent, named, height, select, out rowRoot);
+            var block = Section(parent, "Pace");
+            Caption(block, GameText.Get("ui.lobby.play_mode"));
+            var row = ChipRow(block, "PaceRow", 56f);
+            _modeButtons = new Button[2];
+            _modeButtons[0] = LobbyChrome.CreateLabeledChip(
+                row, "realtime", GameText.Get("ui.lobby.mode_realtime"), null, 56f, true, () => SelectMode(false), 14f);
+            _modeButtons[1] = LobbyChrome.CreateLabeledChip(
+                row, "async", GameText.Get("ui.lobby.mode_async"), null, 56f, false, () => SelectMode(true), 14f);
+            _paceHint = UiFactory.CreateFigmaLabel(
+                block, "PaceHint", GameText.Get("ui.lobby.hint_pace_live"),
+                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.MidlineLeft);
+            _paceHint.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(18f);
         }
 
-        private static Button[] PlaceNamedChoiceRow(
-            Transform parent,
-            (string key, string label)[] choices,
-            float height,
-            Action<string> select)
+        private void BuildTimeSection(Transform parent)
         {
-            return PlaceNamedChoiceRow(parent, choices, height, select, out _);
+            _timeBlock = Section(parent, "TurnSeconds").gameObject;
+            Caption(_timeBlock.transform, GameText.Get("ui.lobby.turn_seconds"));
+            var row = ChipRow(_timeBlock.transform, "TimeRow", 48f);
+            row.GetComponent<HorizontalLayoutGroup>().spacing = UiFactory.FigmaPx(8f);
+            _timeButtons = new Button[TurnChoices.Length];
+            for (var i = 0; i < TurnChoices.Length; i++)
+            {
+                var seconds = TurnChoices[i];
+                _timeButtons[i] = LobbyChrome.CreateLabeledChip(
+                    row,
+                    seconds.ToString(CultureInfo.InvariantCulture),
+                    seconds.ToString(CultureInfo.InvariantCulture),
+                    null,
+                    48f,
+                    seconds == _turnSeconds,
+                    () => SelectTurn(seconds),
+                    14f,
+                    12f);
+            }
+
+            _timeHint = UiFactory.CreateFigmaLabel(
+                _timeBlock.transform, "TimeHint", GameText.Get("ui.lobby.hint_turn_seconds"),
+                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.MidlineLeft);
+            _timeHint.fontStyle = FontStyles.Italic;
+            _timeHint.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(18f);
         }
 
-        private static Button[] PlaceNamedChoiceRow(
-            Transform parent,
-            (string key, string label)[] choices,
-            float height,
-            Action<string> select,
-            out GameObject rowRoot)
+        private void BuildGraceSection(Transform parent)
         {
-            var row = new GameObject("Choices", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            _graceBlock = Section(parent, "GraceDays").gameObject;
+            Caption(_graceBlock.transform, GameText.Get("ui.lobby.turn_days"));
+            var row = ChipRow(_graceBlock.transform, "GraceRow", 48f);
+            _graceButtons = new Button[GraceDayChoices.Length];
+            for (var i = 0; i < GraceDayChoices.Length; i++)
+            {
+                var days = GraceDayChoices[i];
+                _graceButtons[i] = LobbyChrome.CreateLabeledChip(
+                    row,
+                    days.ToString(CultureInfo.InvariantCulture),
+                    days.ToString(CultureInfo.InvariantCulture),
+                    null,
+                    48f,
+                    days == _graceDays,
+                    () => SelectGraceDays(days),
+                    14f,
+                    12f);
+            }
+
+            var hint = UiFactory.CreateFigmaLabel(
+                _graceBlock.transform, "GraceHint", GameText.Get("ui.lobby.hint_turn_days"),
+                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.MidlineLeft);
+            hint.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(18f);
+            _graceBlock.SetActive(false);
+        }
+
+        private void BuildPasswordSection(Transform parent)
+        {
+            var block = Section(parent, "Password");
+            Caption(block, GameText.Get("ui.lobby.password_caption"));
+            var wrap = new GameObject("FieldWrap", typeof(RectTransform), typeof(LayoutElement));
+            wrap.layer = gameObject.layer;
+            wrap.transform.SetParent(block, false);
+            wrap.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(56f);
+            _passwordInput = LobbyChrome.CreateField(
+                wrap.transform, "RoomPassword", GameText.Get("ui.common.optional"), 56f, LobbyChrome.White, 20f, 48f);
+            LobbyChrome.AddHardDepth(_passwordInput.gameObject.transform, LobbyChrome.SoftDepth, 16f, 335, 56);
+            UiFactory.Stretch(_passwordInput.GetComponent<RectTransform>());
+            _passwordInput.contentType = TMP_InputField.ContentType.Password;
+            _passwordInput.onValueChanged.AddListener(_ => RefreshSummary());
+
+            var eyeBtn = new GameObject("Eye", typeof(RectTransform), typeof(Image), typeof(Button));
+            eyeBtn.layer = gameObject.layer;
+            eyeBtn.transform.SetParent(wrap.transform, false);
+            var eyeRt = eyeBtn.GetComponent<RectTransform>();
+            eyeRt.anchorMin = new Vector2(1f, 0.5f);
+            eyeRt.anchorMax = new Vector2(1f, 0.5f);
+            eyeRt.pivot = new Vector2(1f, 0.5f);
+            eyeRt.sizeDelta = new Vector2(UiFactory.FigmaPx(36f), UiFactory.FigmaPx(36f));
+            eyeRt.anchoredPosition = new Vector2(-UiFactory.FigmaPx(8f), 0f);
+            eyeBtn.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.001f);
+            _passwordEyeIcon = LobbyChrome.AddIcon(eyeBtn.transform, LobbyChrome.IconEyeSlash, 20f, 16f, LobbyChrome.TextHint);
+            var eyeLe = _passwordEyeIcon.GetComponent<LayoutElement>();
+            if (eyeLe != null)
+                eyeLe.ignoreLayout = true;
+            _passwordEyeIcon.rectTransform.anchoredPosition = Vector2.zero;
+            eyeBtn.GetComponent<Button>().onClick.AddListener(TogglePasswordVisible);
+
+            var hint = UiFactory.CreateFigmaLabel(
+                block, "PasswordHint", GameText.Get("ui.lobby.hint_password_open"),
+                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.MidlineLeft);
+            hint.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(18f);
+        }
+
+        private void BuildFooter(Transform parent)
+        {
+            var footer = new GameObject("Footer", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            footer.layer = gameObject.layer;
+            footer.transform.SetParent(parent, false);
+            var footerLe = footer.GetComponent<LayoutElement>();
+            // Size from children only — a fixed preferredHeight was crushing the settings ScrollRect.
+            footerLe.flexibleHeight = 0f;
+            footerLe.preferredHeight = -1f;
+            footerLe.minHeight = -1f;
+            footerLe.layoutPriority = 10;
+            var footerLayout = footer.GetComponent<VerticalLayoutGroup>();
+            footerLayout.spacing = UiFactory.FigmaPx(16f);
+            footerLayout.childControlWidth = true;
+            footerLayout.childControlHeight = true;
+            footerLayout.childForceExpandWidth = true;
+            footerLayout.childForceExpandHeight = false;
+            footerLayout.childAlignment = TextAnchor.UpperCenter;
+
+            var summary = new GameObject("Summary", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            summary.layer = gameObject.layer;
+            summary.transform.SetParent(footer.transform, false);
+            var summaryLe = summary.GetComponent<LayoutElement>();
+            // Figma 103:183 — compact cream strip (~68 with p-16), never a tall panel.
+            var summaryHpx = UiFactory.FigmaPx(68f);
+            summaryLe.preferredHeight = summaryHpx;
+            summaryLe.minHeight = summaryHpx;
+            summaryLe.flexibleHeight = 0f;
+            var summaryImg = summary.GetComponent<Image>();
+            summaryImg.sprite = UiFactory.SolidSprite;
+            summaryImg.color = LobbyChrome.FieldBg;
+            LobbyChrome.ApplyRounded(summary, 16f, 335, 68);
+            var summaryH = summary.GetComponent<HorizontalLayoutGroup>();
+            summaryH.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)));
+            summaryH.spacing = UiFactory.FigmaPx(12f);
+            summaryH.childAlignment = TextAnchor.MiddleLeft;
+            // childControlWidth must be true so Copy.flexibleWidth actually receives space
+            // (otherwise TMP width≈0 → preferredHeight explodes → “half screen” + ellipsis).
+            summaryH.childControlWidth = true;
+            summaryH.childControlHeight = true;
+            summaryH.childForceExpandWidth = false;
+            summaryH.childForceExpandHeight = false;
+
+            var badgeSize = UiFactory.FigmaPx(40f);
+            var badge = new GameObject("InfoBadge", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            badge.layer = gameObject.layer;
+            badge.transform.SetParent(summary.transform, false);
+            var badgeLe = badge.GetComponent<LayoutElement>();
+            badgeLe.preferredWidth = badgeSize;
+            badgeLe.preferredHeight = badgeSize;
+            badgeLe.minWidth = badgeSize;
+            badgeLe.minHeight = badgeSize;
+            badgeLe.flexibleWidth = 0f;
+            badgeLe.flexibleHeight = 0f;
+            badge.GetComponent<Image>().sprite = UiFactory.SolidSprite;
+            badge.GetComponent<Image>().color = LobbyChrome.White;
+            LobbyChrome.ApplyRounded(badge, 12f, 40, 40);
+            var infoGlyph = LobbyChrome.AddIcon(badge.transform, LobbyChrome.IconInfo, 16f, 16f, LobbyChrome.AccentAlt);
+            var infoLe = infoGlyph.GetComponent<LayoutElement>();
+            if (infoLe != null)
+                infoLe.ignoreLayout = true;
+            infoGlyph.rectTransform.anchoredPosition = Vector2.zero;
+
+            var copy = new GameObject("Copy", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            copy.layer = gameObject.layer;
+            copy.transform.SetParent(summary.transform, false);
+            var copyLe = copy.GetComponent<LayoutElement>();
+            copyLe.flexibleWidth = 1f;
+            copyLe.minWidth = UiFactory.FigmaPx(120f);
+            copyLe.preferredHeight = UiFactory.FigmaPx(36f);
+            copyLe.flexibleHeight = 0f;
+            var copyLayout = copy.GetComponent<VerticalLayoutGroup>();
+            copyLayout.spacing = 0f;
+            copyLayout.childAlignment = TextAnchor.MiddleLeft;
+            copyLayout.childControlWidth = true;
+            copyLayout.childControlHeight = true;
+            copyLayout.childForceExpandWidth = true;
+            copyLayout.childForceExpandHeight = false;
+
+            var title = UiFactory.CreateFigmaLabel(
+                copy.transform, "Title", GameText.Get("ui.lobby.summary_title"),
+                13f, FontWeight.Heavy, LobbyChrome.TextDark, TextAlignmentOptions.MidlineLeft, 0.0254f);
+            title.enableWordWrapping = false;
+            title.overflowMode = TextOverflowModes.Ellipsis;
+            var titleLe = title.gameObject.AddComponent<LayoutElement>();
+            titleLe.preferredHeight = UiFactory.FigmaPx(19.5f);
+            titleLe.flexibleWidth = 1f;
+
+            _summaryLine = UiFactory.CreateFigmaLabel(
+                copy.transform, "Line", string.Empty,
+                11f, FontWeight.Bold, LobbyChrome.TextMuted, TextAlignmentOptions.MidlineLeft, 0.0322f);
+            _summaryLine.enableWordWrapping = false;
+            _summaryLine.overflowMode = TextOverflowModes.Ellipsis;
+            var lineLe = _summaryLine.gameObject.AddComponent<LayoutElement>();
+            lineLe.preferredHeight = UiFactory.FigmaPx(16.5f);
+            lineLe.flexibleWidth = 1f;
+
+            var chevron = LobbyChrome.AddIcon(summary.transform, LobbyChrome.IconChevron, 7.5f, 12f, LobbyChrome.TextHint);
+            var chevronLe = chevron.GetComponent<LayoutElement>();
+            if (chevronLe != null)
+            {
+                chevronLe.flexibleWidth = 0f;
+                chevronLe.flexibleHeight = 0f;
+            }
+
+            var actions = new GameObject("Actions", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            actions.layer = gameObject.layer;
+            actions.transform.SetParent(footer.transform, false);
+            var actionsLe = actions.GetComponent<LayoutElement>();
+            var actionsH = UiFactory.FigmaPx(140f); // 64 + 12 + 64
+            actionsLe.preferredHeight = actionsH;
+            actionsLe.minHeight = actionsH;
+            actionsLe.flexibleHeight = 0f;
+            var actionsLayout = actions.GetComponent<VerticalLayoutGroup>();
+            actionsLayout.spacing = UiFactory.FigmaPx(12f);
+            actionsLayout.childControlWidth = true;
+            actionsLayout.childControlHeight = true;
+            actionsLayout.childForceExpandWidth = true;
+            actionsLayout.childForceExpandHeight = false;
+
+            // Figma 103:196 — full-width Primary; icon+caption centered as a group (px≈74).
+            _createButton = LobbyChrome.CreateShadowButton(
+                actions.transform, "Create", LobbyChrome.ShadowKind.Primary, 64f, 16f, CreateLobby);
+            LobbyChrome.EqualizeActionButton(_createButton);
+            LobbyChrome.BuildIconCaption(
+                _createButton,
+                LobbyChrome.IconPlusWhite,
+                18f,
+                18f,
+                Color.white,
+                GameText.Get("ui.lobby.create_room_full"),
+                18f,
+                FontWeight.Heavy,
+                Color.white,
+                12f);
+
+            LobbyChrome.CreateOutlineButton(
+                actions.transform, "Back", GameText.Get("ui.lobby.back_to_list"), 64f, ModeHubFactory.BackRadius, ReturnToList);
+        }
+
+        private void TogglePasswordVisible()
+        {
+            _passwordVisible = !_passwordVisible;
+            if (_passwordInput != null)
+            {
+                _passwordInput.contentType = _passwordVisible
+                    ? TMP_InputField.ContentType.Standard
+                    : TMP_InputField.ContentType.Password;
+                _passwordInput.ForceLabelUpdate();
+            }
+
+            if (_passwordEyeIcon != null)
+                _passwordEyeIcon.sprite = LobbyChrome.LoadIcon(
+                    _passwordVisible ? LobbyChrome.IconEye : LobbyChrome.IconEyeSlash);
+        }
+
+        private static Transform Section(Transform parent, string name)
+        {
+            var block = new GameObject(
+                name,
+                typeof(RectTransform),
+                typeof(VerticalLayoutGroup),
+                typeof(ContentSizeFitter),
+                typeof(LayoutElement));
+            block.layer = parent.gameObject.layer;
+            block.transform.SetParent(parent, false);
+            var layout = block.GetComponent<VerticalLayoutGroup>();
+            layout.spacing = UiFactory.FigmaPx(8f);
+            layout.padding = new RectOffset(0, 0, 0, 0);
+            layout.childAlignment = TextAnchor.UpperLeft;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            var fitter = block.GetComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var le = block.GetComponent<LayoutElement>();
+            le.flexibleWidth = 1f;
+            le.flexibleHeight = 0f;
+            le.minHeight = UiFactory.FigmaPx(48f);
+            return block.transform;
+        }
+
+        private static void Caption(Transform parent, string text)
+        {
+            var label = UiFactory.CreateFigmaLabel(
+                parent, "Caption", text, 14f, LobbyChrome.ExtraBold, LobbyChrome.TextMuted, TextAlignmentOptions.MidlineLeft);
+            var le = label.gameObject.AddComponent<LayoutElement>();
+            le.preferredHeight = UiFactory.FigmaPx(20f);
+            le.minHeight = UiFactory.FigmaPx(20f);
+            le.flexibleHeight = 0f;
+        }
+
+        private static Transform ChipRow(Transform parent, string name, float heightFigma)
+        {
+            var row = new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.layer = parent.gameObject.layer;
             row.transform.SetParent(parent, false);
-            UiFactory.SizeMenuAction(row.GetComponent<RectTransform>(), height);
-            rowRoot = row;
-
+            var h = UiFactory.FigmaPx(heightFigma);
+            var le = row.GetComponent<LayoutElement>();
+            le.preferredHeight = h;
+            le.minHeight = h;
+            le.flexibleHeight = 0f;
             var layout = row.GetComponent<HorizontalLayoutGroup>();
-            layout.spacing = 10f;
-            layout.padding = new RectOffset(0, 0, 0, 0);
+            layout.spacing = UiFactory.FigmaPx(12f);
             layout.childAlignment = TextAnchor.MiddleCenter;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = true;
-
-            var buttons = new Button[choices.Length];
-            for (var index = 0; index < choices.Length; index++)
-            {
-                var choice = choices[index];
-                var button = UiFactory.CreateButton(row.transform, choice.label);
-                button.name = choice.key;
-                UiFactory.StyleGlass(button);
-                var chosen = choice.key;
-                button.onClick.AddListener(() => select(chosen));
-                buttons[index] = button;
-            }
-
-            return buttons;
-        }
-
-        private static InputField AddLineField(Transform parent, string name, string placeholder, InputField.ContentType contentType)
-        {
-            var root = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(InputField), typeof(LayoutElement));
-            root.layer = parent.gameObject.layer;
-            root.transform.SetParent(parent, false);
-            var image = root.GetComponent<Image>();
-            image.sprite = UiFactory.RoundSprite;
-            image.type = Image.Type.Sliced;
-            image.color = UIThemeConfig.CardBg;
-
-            var text = UiFactory.CreateLabel(root.transform, "Text", string.Empty, 24, TextAnchor.MiddleLeft);
-            text.color = UIThemeConfig.TextPrimary;
-            text.supportRichText = false;
-            Pad(text.rectTransform);
-
-            var hint = UiFactory.CreateLabel(root.transform, "Placeholder", placeholder, 22, TextAnchor.MiddleLeft);
-            hint.color = UIThemeConfig.TextMuted;
-            hint.fontStyle = FontStyle.Italic;
-            Pad(hint.rectTransform);
-
-            var field = root.GetComponent<InputField>();
-            field.textComponent = text;
-            field.placeholder = hint;
-            field.contentType = contentType;
-            field.lineType = InputField.LineType.SingleLine;
-            return field;
-        }
-
-        private static void Pad(RectTransform rect)
-        {
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(16f, 8f);
-            rect.offsetMax = new Vector2(-16f, -8f);
-            rect.localScale = Vector3.one;
+            return row.transform;
         }
     }
 }

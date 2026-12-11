@@ -84,6 +84,12 @@ namespace Yahtzee.Editor
             dirty |= Assign(ref catalog.btnModeTutorial, "Assets/Prefabs/UI/Controls/BtnModeTutorial.prefab");
             dirty |= Assign(ref catalog.btnModeBackOutline, "Assets/Prefabs/UI/Controls/BtnModeBackOutline.prefab");
             dirty |= Assign(ref catalog.btnModeNeutral, "Assets/Prefabs/UI/Controls/BtnModeNeutral.prefab");
+            dirty |= Assign(ref catalog.btnLobbyPrimary, "Assets/Prefabs/UI/Controls/BtnLobbyPrimary.prefab");
+            dirty |= Assign(ref catalog.btnLobbyNeutral, "Assets/Prefabs/UI/Controls/BtnLobbyNeutral.prefab");
+            dirty |= Assign(ref catalog.lobbyInputField, "Assets/Prefabs/UI/Controls/LobbyInputField.prefab");
+            dirty |= Assign(ref catalog.lobbyPillToggle, "Assets/Prefabs/UI/Controls/LobbyPillToggle.prefab");
+            dirty |= Assign(ref catalog.lobbyRoomRow, "Assets/Prefabs/UI/Controls/LobbyRoomRow.prefab");
+            dirty |= Assign(ref catalog.lobbyPasswordCard, "Assets/Prefabs/UI/Controls/LobbyPasswordCard.prefab");
             dirty |= Assign(ref catalog.scoreCell, "Assets/Prefabs/UI/Gameplay/ScoreCell.prefab");
             dirty |= Assign(ref catalog.playerChip, "Assets/Prefabs/UI/Gameplay/PlayerChip.prefab");
             dirty |= Assign(ref catalog.playerScoreStrip, "Assets/Prefabs/UI/Gameplay/PlayerScoreStrip.prefab");

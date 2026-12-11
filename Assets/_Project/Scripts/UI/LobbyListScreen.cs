@@ -6,7 +6,6 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using Yahtzee.Core;
-using Yahtzee.Feedback;
 using Yahtzee.Localization;
 using Yahtzee.Network;
 
@@ -27,11 +26,17 @@ namespace Yahtzee.UI
         private GameObject _listRoot;
         private GameObject _passwordRoot;
         private GameObject _waitingRoot;
-        private Text _passwordError;
-        private Text _emptyLabel;
-        private Text _waitingLabel;
+        private TextMeshProUGUI _passwordError;
+        private TextMeshProUGUI _passwordSubtitle;
+        private TextMeshProUGUI _emptyLabel;
+        private TextMeshProUGUI _waitingLabel;
         private Button _startButton;
         private Button _confirmPasswordButton;
+        private Image _passwordEyeIcon;
+        private Image _listCardImage;
+        private GameObject _listCardDepth;
+        private GameObject _listScroll;
+        private bool _passwordVisible;
         private LobbyRoomDto _pendingRoom;
         private MatchState _waitingMatch;
         private bool _openWaitingOnShow;
@@ -69,7 +74,7 @@ namespace Yahtzee.UI
                 return;
 
             var rect = (RectTransform)transform;
-            ApplyOpaqueMenuBackground(rect);
+            LobbyChrome.PaintPage(transform);
             if (_listRoot != null)
                 ClearInterface();
             BuildInterface();
@@ -79,21 +84,14 @@ namespace Yahtzee.UI
         private void EnsureInterface()
         {
             var rect = (RectTransform)transform;
-            UiFactory.EnsureScreenFillsCanvas(rect);
-            ApplyOpaqueMenuBackground(rect);
+            LobbyChrome.PaintPage(transform);
             if (_listRoot != null && searchInputField != null && lobbyContainer != null && rect.rect.width >= 200f)
                 return;
 
             ClearInterface();
-            UiFactory.EnsureScreenFillsCanvas(rect);
-            ApplyOpaqueMenuBackground(rect);
+            LobbyChrome.PaintPage(transform);
             BuildInterface();
             Wire();
-        }
-
-        private static void ApplyOpaqueMenuBackground(RectTransform screen)
-        {
-            UiFactory.ApplyOpaqueMenuBackground(screen);
         }
 
         private void ClearInterface()
@@ -118,10 +116,16 @@ namespace Yahtzee.UI
             roomPasswordInputField = null;
             createNewLobbyButton = null;
             _passwordError = null;
+            _passwordSubtitle = null;
             _emptyLabel = null;
+            _listCardImage = null;
+            _listCardDepth = null;
+            _listScroll = null;
             _waitingLabel = null;
             _startButton = null;
             _confirmPasswordButton = null;
+            _passwordEyeIcon = null;
+            _passwordVisible = false;
             _scroll = null;
             _rowPool.Clear();
             _usedRows = 0;
@@ -215,6 +219,16 @@ namespace Yahtzee.UI
             var added = 0;
             if (reset)
                 ReleaseRows();
+
+            if (reset)
+                added += await SpawnActiveMatches(generation);
+
+            if (generation != _refreshGeneration || this == null || lobbyContainer == null)
+            {
+                if (generation == _refreshGeneration)
+                    _loadingPage = false;
+                return;
+            }
 
             if (rooms != null)
             {
@@ -352,6 +366,79 @@ namespace Yahtzee.UI
             await RefreshLobbyList();
         }
 
+        private async Task<int> SpawnActiveMatches(int generation)
+        {
+            if (NetworkManager.Instance == null || !NetworkManager.Instance.IsAuthenticated)
+                return 0;
+
+            MyMatchesResponseDto mine;
+            try
+            {
+                mine = await NetworkManager.Instance.GetMyMatches();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("Yahtzee active matches: " + exception.Message);
+                return 0;
+            }
+
+            if (generation != _refreshGeneration || this == null || mine == null || mine.Matches == null)
+                return 0;
+
+            var added = 0;
+            for (var index = 0; index < mine.Matches.Length; index++)
+            {
+                var item = mine.Matches[index];
+                var room = ToActiveRoom(item);
+                if (room == null)
+                    continue;
+
+                SpawnRow(room);
+                added++;
+            }
+
+            return added;
+        }
+
+        private static LobbyRoomDto ToActiveRoom(MyMatchItemDto item)
+        {
+            if (item == null || item.Match == null || item.Match.Id <= 0)
+                return null;
+
+            var match = item.Match;
+            var me = NetworkManager.Instance != null && NetworkManager.Instance.CurrentUser != null
+                ? NetworkManager.Instance.CurrentUser.Id
+                : 0;
+            var opponent = GameText.Get("ui.lobby.room_default");
+            if (match.Players != null)
+            {
+                for (var index = 0; index < match.Players.Length; index++)
+                {
+                    var seat = match.Players[index];
+                    if (seat == null || !seat.UserId.HasValue || seat.UserId.Value == me)
+                        continue;
+                    if (!string.IsNullOrWhiteSpace(seat.Nickname))
+                    {
+                        opponent = seat.Nickname.Trim();
+                        break;
+                    }
+                }
+            }
+
+            return new LobbyRoomDto
+            {
+                MatchId = match.Id,
+                RoomName = opponent,
+                CurrentPlayersCount = match.PlayerCount,
+                MaxPlayers = match.MaxPlayers,
+                HasPassword = false,
+                PlayMode = "async",
+                IsActiveMatch = true,
+                IsMyTurn = item.IsMyTurn,
+                TurnDeadlineAt = item.TurnDeadlineAt,
+            };
+        }
+
         private void SpawnRow(LobbyRoomDto room)
         {
             if (room == null || lobbyRowPrefab == null || lobbyContainer == null)
@@ -376,7 +463,41 @@ namespace Yahtzee.UI
             if (row == null)
                 row = rowObject.AddComponent<LobbyRoomRow>();
 
-            row.Bind(room, () => OnJoinClicked(room));
+            if (room.IsActiveMatch)
+                row.Bind(room, () => _ = EnterActiveMatch(room));
+            else
+                row.Bind(room, () => OnJoinClicked(room));
+        }
+
+        private async Task EnterActiveMatch(LobbyRoomDto room)
+        {
+            if (room == null || room.MatchId <= 0 || _busy || NetworkManager.Instance == null || UIManager.Instance == null)
+                return;
+
+            _busy = true;
+            ShowEmpty(GameText.Get("ui.common.loading"));
+            try
+            {
+                var state = await NetworkManager.Instance.GetMatchState(room.MatchId);
+                if (this == null || state == null || state.Match == null)
+                    return;
+
+                NetworkManager.Instance.PinActiveMatch(state.Match, state);
+                var gameplay = UIManager.Instance.GetScreen<GameplayScreen>();
+                if (gameplay != null)
+                    await gameplay.RestoreReconnectedMatch(MatchReconnectResponseDto.From(state), openSocket: false);
+
+                UIManager.Instance.SwitchToScreen(ScreenType.Gameplay);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("Yahtzee enter active match: " + exception.Message);
+                ShowEmpty(GameText.FromException(exception));
+            }
+            finally
+            {
+                _busy = false;
+            }
         }
 
         private void ReleaseRows()
@@ -400,6 +521,18 @@ namespace Yahtzee.UI
             _emptyLabel.gameObject.SetActive(show);
             if (show)
                 _emptyLabel.text = message;
+
+            // Keep the white list card (Figma Background+Shadow). Only hide the scroll when empty.
+            if (_listCardImage != null)
+            {
+                _listCardImage.enabled = true;
+                _listCardImage.color = LobbyChrome.White;
+            }
+
+            if (_listCardDepth != null)
+                _listCardDepth.SetActive(true);
+            if (_listScroll != null)
+                _listScroll.SetActive(!show);
         }
 
         private void OnJoinClicked(LobbyRoomDto room)
@@ -418,6 +551,15 @@ namespace Yahtzee.UI
                 roomPasswordInputField.text = string.Empty;
             if (_passwordError != null)
                 _passwordError.text = string.Empty;
+            if (_passwordSubtitle != null)
+            {
+                var title = room != null && !string.IsNullOrWhiteSpace(room.RoomName)
+                    ? room.RoomName.Trim()
+                    : GameText.Get("ui.lobby.room_default");
+                _passwordSubtitle.text = GameText.Format("ui.lobby.password_dialog_subtitle", title);
+            }
+
+            SetPasswordVisible(false);
             if (_passwordRoot != null)
             {
                 _passwordRoot.SetActive(true);
@@ -455,7 +597,10 @@ namespace Yahtzee.UI
             catch (Exception exception)
             {
                 if (_passwordRoot != null && _passwordRoot.activeSelf && _passwordError != null)
-                    ScreenFeedback.SetError(_passwordError, exception);
+                {
+                    _passwordError.color = LobbyChrome.Error;
+                    _passwordError.text = GameText.FromException(exception);
+                }
                 else
                     ShowEmpty(GameText.FromException(exception));
             }
@@ -472,7 +617,7 @@ namespace Yahtzee.UI
 
             if (_passwordError != null)
             {
-                _passwordError.color = new Color(0.92f, 0.35f, 0.32f, 1f);
+                _passwordError.color = LobbyChrome.Error;
                 _passwordError.text = string.IsNullOrEmpty(message)
                     ? GameText.Get("ui.lobby.wrong_password")
                     : GameText.FromError(ApiErrorCode.InvalidPassword, message);
@@ -583,7 +728,10 @@ namespace Yahtzee.UI
             {
                 _enteringGame = false;
                 if (_waitingLabel != null)
-                    ScreenFeedback.SetError(_waitingLabel, exception);
+                {
+                    _waitingLabel.color = LobbyChrome.Error;
+                    _waitingLabel.text = GameText.FromException(exception);
+                }
             }
             finally
             {
@@ -677,27 +825,146 @@ namespace Yahtzee.UI
 
         private void BuildInterface()
         {
-            _listRoot = new GameObject("List", typeof(RectTransform));
+            LobbyChrome.ClearIconCache();
+            _listRoot = new GameObject("List", typeof(RectTransform), typeof(VerticalLayoutGroup));
             _listRoot.layer = gameObject.layer;
             _listRoot.transform.SetParent(transform, false);
             Stretch((RectTransform)_listRoot.transform);
+            var rootLayout = _listRoot.GetComponent<VerticalLayoutGroup>();
+            rootLayout.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(48f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
+            rootLayout.spacing = UiFactory.FigmaPx(24f);
+            rootLayout.childAlignment = TextAnchor.UpperCenter;
+            rootLayout.childControlWidth = true;
+            rootLayout.childControlHeight = true;
+            rootLayout.childForceExpandWidth = true;
+            rootLayout.childForceExpandHeight = false;
 
-            var title = UiFactory.CreateLabel(_listRoot.transform, "Title", GameText.Get("ui.lobby.list_title"), 48, TextAnchor.MiddleCenter);
-            UiFactory.Place(title.rectTransform, 0.08f, 0.9f, 0.92f, 0.98f);
+            var title = UiFactory.CreateFigmaLabel(
+                _listRoot.transform, "Title", GameText.Get("ui.lobby.list_title"),
+                36f, LobbyChrome.ExtraBold, LobbyChrome.Accent, TextAlignmentOptions.Center, 0.1406f);
+            var titleLe = title.gameObject.AddComponent<LayoutElement>();
+            titleLe.preferredHeight = UiFactory.FigmaPx(45f);
+            titleLe.minHeight = titleLe.preferredHeight;
 
-            searchInputField = CreateTmpInput(_listRoot.transform, "Search", GameText.Get("ui.lobby.search_placeholder"));
-            UiFactory.Place(searchInputField.GetComponent<RectTransform>(), 0.08f, 0.82f, 0.92f, 0.89f);
+            var filters = new GameObject("Filters", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            filters.layer = gameObject.layer;
+            filters.transform.SetParent(_listRoot.transform, false);
+            var filtersLayout = filters.GetComponent<VerticalLayoutGroup>();
+            filtersLayout.spacing = UiFactory.FigmaPx(16f);
+            filtersLayout.childAlignment = TextAnchor.UpperLeft;
+            filtersLayout.childControlWidth = true;
+            filtersLayout.childControlHeight = true;
+            filtersLayout.childForceExpandWidth = true;
+            filtersLayout.childForceExpandHeight = false;
 
-            hideFullToggle = CreateToggle(_listRoot.transform, "HideFull", GameText.Get("ui.lobby.hide_full"), 0.08f, 0.75f, 0.48f, 0.81f, true);
-            hidePasswordToggle = CreateToggle(_listRoot.transform, "HidePassword", GameText.Get("ui.lobby.hide_password"), 0.52f, 0.75f, 0.92f, 0.81f, false);
+            var searchWrap = new GameObject("SearchWrap", typeof(RectTransform), typeof(LayoutElement));
+            searchWrap.layer = gameObject.layer;
+            searchWrap.transform.SetParent(filters.transform, false);
+            var searchWrapLe = searchWrap.GetComponent<LayoutElement>();
+            // Figma 103:16 — h=56 with py≈17; lock min so layout cannot squash the field.
+            var searchHeight = UiFactory.FigmaPx(56f);
+            searchWrapLe.preferredHeight = searchHeight;
+            searchWrapLe.minHeight = searchHeight;
+            searchWrapLe.flexibleHeight = 0f;
+            searchInputField = LobbyChrome.CreateField(
+                searchWrap.transform, "Search", GameText.Get("ui.lobby.search_placeholder"), 56f, LobbyChrome.FieldBg, 48f, 16f);
+            Stretch(searchInputField.GetComponent<RectTransform>());
+            var searchFieldLe = searchInputField.GetComponent<LayoutElement>() ?? searchInputField.gameObject.AddComponent<LayoutElement>();
+            searchFieldLe.preferredHeight = searchHeight;
+            searchFieldLe.minHeight = searchHeight;
+            searchFieldLe.flexibleHeight = 0f;
+            // Match Figma vertical padding feel (py-17) for placeholder/text.
+            var textPadY = UiFactory.FigmaPx(17f);
+            if (searchInputField.textComponent != null)
+            {
+                var tr = searchInputField.textComponent.rectTransform;
+                tr.offsetMin = new Vector2(tr.offsetMin.x, textPadY);
+                tr.offsetMax = new Vector2(tr.offsetMax.x, -textPadY);
+            }
+            if (searchInputField.placeholder is TextMeshProUGUI ph)
+            {
+                var pr = ph.rectTransform;
+                pr.offsetMin = new Vector2(pr.offsetMin.x, textPadY);
+                pr.offsetMax = new Vector2(pr.offsetMax.x, -textPadY);
+            }
 
-            var scroll = CreateScroll(_listRoot.transform, out var content);
+            var searchIcon = LobbyChrome.AddIcon(searchWrap.transform, LobbyChrome.IconSearch, 16f, 16f, LobbyChrome.TextHint);
+            var iconRt = searchIcon.rectTransform;
+            var searchLe = searchIcon.GetComponent<LayoutElement>();
+            if (searchLe != null)
+                searchLe.ignoreLayout = true;
+            iconRt.anchorMin = new Vector2(0f, 0.5f);
+            iconRt.anchorMax = new Vector2(0f, 0.5f);
+            iconRt.pivot = new Vector2(0.5f, 0.5f);
+            iconRt.anchoredPosition = new Vector2(UiFactory.FigmaPx(16f + 8f), 0f);
+            iconRt.sizeDelta = new Vector2(UiFactory.FigmaPx(16f), UiFactory.FigmaPx(16f));
+
+            var toggleRow = new GameObject("Toggles", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            toggleRow.layer = gameObject.layer;
+            toggleRow.transform.SetParent(filters.transform, false);
+            toggleRow.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(40f);
+            toggleRow.GetComponent<LayoutElement>().minHeight = UiFactory.FigmaPx(40f);
+            var toggleLayout = toggleRow.GetComponent<HorizontalLayoutGroup>();
+            toggleLayout.spacing = UiFactory.FigmaPx(8f);
+            toggleLayout.childAlignment = TextAnchor.MiddleLeft;
+            toggleLayout.childControlWidth = true;
+            toggleLayout.childControlHeight = true;
+            toggleLayout.childForceExpandWidth = true;
+            toggleLayout.childForceExpandHeight = false;
+            hideFullToggle = LobbyChrome.CreatePillToggle(toggleRow.transform, "HideFull", GameText.Get("ui.lobby.hide_full"), true);
+            hidePasswordToggle = LobbyChrome.CreatePillToggle(toggleRow.transform, "HidePassword", GameText.Get("ui.lobby.hide_password"), false);
+            LobbyChrome.FitPillToggleInRow(hideFullToggle);
+            LobbyChrome.FitPillToggleInRow(hidePasswordToggle);
+
+            // Figma 103:31 Background+Shadow — white Face above SoftDepth ledge (same stack as shadow buttons).
+            // Putting SoftDepth on a child that draws over the card Image made the empty state look gray.
+            var listCard = new GameObject("ListCard", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            listCard.layer = gameObject.layer;
+            listCard.transform.SetParent(_listRoot.transform, false);
+            listCard.GetComponent<LayoutElement>().flexibleHeight = 1f;
+            listCard.GetComponent<LayoutElement>().minHeight = UiFactory.FigmaPx(220f);
+            var listCardHit = listCard.GetComponent<Image>();
+            listCardHit.sprite = UiFactory.SolidSprite;
+            listCardHit.color = new Color(1f, 1f, 1f, 0.001f);
+            listCardHit.raycastTarget = false;
+            LobbyChrome.AddHardDepth(listCard.transform, LobbyChrome.SoftDepth, 24f, 335, 420);
+            _listCardDepth = listCard.transform.Find("DepthLedge")?.gameObject;
+
+            var listFace = new GameObject("Face", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup));
+            listFace.layer = gameObject.layer;
+            listFace.transform.SetParent(listCard.transform, false);
+            UiFactory.Stretch(listFace.GetComponent<RectTransform>());
+            _listCardImage = listFace.GetComponent<Image>();
+            _listCardImage.sprite = UiFactory.SolidSprite;
+            _listCardImage.color = LobbyChrome.White;
+            LobbyChrome.ApplyRounded(listFace, 24f, 335, 420);
+            var cardLayout = listFace.GetComponent<VerticalLayoutGroup>();
+            cardLayout.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)));
+            cardLayout.spacing = UiFactory.FigmaPx(12f);
+            cardLayout.childAlignment = TextAnchor.UpperCenter;
+            cardLayout.childControlWidth = true;
+            cardLayout.childControlHeight = true;
+            cardLayout.childForceExpandWidth = true;
+            cardLayout.childForceExpandHeight = false;
+
+            var scroll = CreateScroll(listFace.transform, out var content);
+            _listScroll = scroll.gameObject;
             _scroll = scroll.GetComponent<ScrollRect>();
-            UiFactory.Place(scroll, 0.06f, 0.24f, 0.94f, 0.73f);
+            var scrollLe = scroll.GetComponent<LayoutElement>();
+            scrollLe.flexibleHeight = 1f;
+            scrollLe.minHeight = UiFactory.FigmaPx(160f);
             lobbyContainer = content;
             var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.spacing = 8f;
-            layout.padding = new RectOffset(8, 8, 8, 8);
+            layout.spacing = UiFactory.FigmaPx(12f);
+            layout.padding = new RectOffset(0, 0, 0, 0);
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
@@ -709,22 +976,76 @@ namespace Yahtzee.UI
             lobbyRowPrefab.transform.SetParent(transform, false);
             lobbyRowPrefab.SetActive(false);
 
-            _emptyLabel = UiFactory.CreateLabel(_listRoot.transform, "Empty", GameText.Get("ui.lobby.empty_list"), 24, TextAnchor.MiddleCenter);
-            UiFactory.Place(_emptyLabel.rectTransform, 0.1f, 0.42f, 0.9f, 0.52f);
+            _emptyLabel = UiFactory.CreateFigmaLabel(
+                listFace.transform, "Empty", GameText.Get("ui.lobby.empty_list"),
+                16f, FontWeight.Bold, LobbyChrome.TextMuted, TextAlignmentOptions.Center);
+            var emptyLe = _emptyLabel.gameObject.AddComponent<LayoutElement>();
+            emptyLe.ignoreLayout = true;
+            var emptyRt = _emptyLabel.rectTransform;
+            emptyRt.anchorMin = new Vector2(0.5f, 0.5f);
+            emptyRt.anchorMax = new Vector2(0.5f, 0.5f);
+            emptyRt.pivot = new Vector2(0.5f, 0.5f);
+            emptyRt.sizeDelta = new Vector2(UiFactory.FigmaPx(260f), UiFactory.FigmaPx(48f));
+            emptyRt.anchoredPosition = Vector2.zero;
+            _emptyLabel.gameObject.SetActive(false);
 
-            var refresh = UiFactory.CreateButton(_listRoot.transform, GameText.Get("ui.common.refresh"));
-            UiFactory.Place(refresh.GetComponent<RectTransform>(), 0.08f, 0.12f, 0.48f, 0.21f);
-            refresh.onClick.AddListener(RefreshWithFilters);
+            var actions = new GameObject("Actions", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            actions.layer = gameObject.layer;
+            actions.transform.SetParent(_listRoot.transform, false);
+            var actionsHeight = UiFactory.FigmaPx(64f);
+            var actionsLe = actions.GetComponent<LayoutElement>();
+            actionsLe.preferredHeight = actionsHeight;
+            actionsLe.minHeight = actionsHeight;
+            actionsLe.flexibleHeight = 0f;
+            var actionsLayout = actions.GetComponent<HorizontalLayoutGroup>();
+            actionsLayout.spacing = UiFactory.FigmaPx(12f);
+            actionsLayout.childAlignment = TextAnchor.MiddleCenter;
+            actionsLayout.childControlWidth = true;
+            actionsLayout.childControlHeight = true;
+            // Figma 103:94 — equal ~158px siblings (gap 12), content centered; not content-fit widths.
+            actionsLayout.childForceExpandWidth = true;
+            actionsLayout.childForceExpandHeight = true;
 
-            createNewLobbyButton = UiFactory.CreatePrimaryButton(_listRoot.transform, GameText.Get("ui.lobby.create_room"));
-            UiFactory.Place(createNewLobbyButton.GetComponent<RectTransform>(), 0.52f, 0.12f, 0.92f, 0.21f);
+            var refresh = LobbyChrome.CreateShadowButton(
+                actions.transform, "Refresh", LobbyChrome.ShadowKind.Neutral, 64f, 16f, RefreshWithFilters);
+            LobbyChrome.BuildIconCaption(
+                refresh,
+                LobbyChrome.IconRefresh,
+                18f,
+                18f,
+                LobbyChrome.TextDark,
+                GameText.Get("ui.lobby.refresh"),
+                18f,
+                LobbyChrome.ExtraBold,
+                LobbyChrome.TextDark,
+                8f);
+            LobbyChrome.EqualizeActionButton(refresh);
 
-            var back = UiFactory.CreateButton(_listRoot.transform, GameText.Get("ui.common.back"));
-            UiFactory.Place(back.GetComponent<RectTransform>(), 0.08f, 0.02f, 0.92f, 0.1f);
-            back.onClick.AddListener(ReturnToMenu);
+            createNewLobbyButton = LobbyChrome.CreateShadowButton(
+                actions.transform, "Create", LobbyChrome.ShadowKind.Primary, 64f, 16f, null);
+            LobbyChrome.BuildIconCaption(
+                createNewLobbyButton,
+                LobbyChrome.IconPlusWhite,
+                15.75f,
+                18f,
+                LobbyChrome.White,
+                GameText.Get("ui.lobby.create_room"),
+                18f,
+                LobbyChrome.ExtraBold,
+                LobbyChrome.White,
+                8f);
+            LobbyChrome.EqualizeActionButton(createNewLobbyButton);
+
+            LobbyChrome.CreateOutlineButton(
+                _listRoot.transform, "Back", GameText.Get("ui.common.back"), 64f, ModeHubFactory.BackRadius, ReturnToMenu);
 
             BuildPasswordPanel();
             BuildWaitingPanel();
+        }
+
+        public static GameObject BuildPasswordCardForBake(Transform parent)
+        {
+            return BuildPasswordCardCore(parent, parent != null ? parent.gameObject.layer : 0);
         }
 
         private void BuildPasswordPanel()
@@ -733,93 +1054,402 @@ namespace Yahtzee.UI
             _passwordRoot.layer = gameObject.layer;
             _passwordRoot.transform.SetParent(transform, false);
             Stretch((RectTransform)_passwordRoot.transform);
-            _passwordRoot.GetComponent<Image>().color = new Color(0.1f, 0.14f, 0.22f, 0.42f);
+            _passwordRoot.GetComponent<Image>().color = LobbyChrome.DimOverlay;
 
-            var card = new GameObject("Card", typeof(RectTransform), typeof(Image));
-            card.layer = gameObject.layer;
-            card.transform.SetParent(_passwordRoot.transform, false);
-            card.GetComponent<Image>().color = new Color(0.1f, 0.16f, 0.13f, 0.98f);
-            UiFactory.Place(card.GetComponent<RectTransform>(), 0.12f, 0.32f, 0.88f, 0.7f);
+            GameObject card = null;
+            if (LobbyChrome.PreferPrefabs)
+            {
+                var prefab = UiPrefabCatalog.Active?.lobbyPasswordCard;
+                if (prefab != null)
+                    card = UiFactory.InstantiateControl(prefab, _passwordRoot.transform, "Card");
+            }
 
-            var caption = UiFactory.CreateLabel(card.transform, "Caption", GameText.Get("ui.lobby.password_caption"), 32, TextAnchor.MiddleCenter);
-            UiFactory.Place(caption.rectTransform, 0.08f, 0.72f, 0.92f, 0.92f);
+            if (card == null)
+                card = BuildPasswordCardCore(_passwordRoot.transform, gameObject.layer);
 
-            roomPasswordInputField = CreateTmpInput(card.transform, "RoomPassword", GameText.Get("ui.common.password"));
-            roomPasswordInputField.contentType = TMP_InputField.ContentType.Password;
-            UiFactory.Place(roomPasswordInputField.GetComponent<RectTransform>(), 0.1f, 0.48f, 0.9f, 0.68f);
-
-            _passwordError = UiFactory.CreateLabel(card.transform, "PasswordError", string.Empty, 22, TextAnchor.MiddleCenter);
-            _passwordError.color = new Color(0.95f, 0.28f, 0.24f, 1f);
-            UiFactory.Place(_passwordError.rectTransform, 0.08f, 0.32f, 0.92f, 0.46f);
-
-            _confirmPasswordButton = UiFactory.CreatePrimaryButton(card.transform, GameText.Get("ui.common.confirm"));
-            UiFactory.Place(_confirmPasswordButton.GetComponent<RectTransform>(), 0.1f, 0.08f, 0.48f, 0.26f);
-
-            var cancel = UiFactory.CreateButton(card.transform, GameText.Get("ui.common.cancel"));
-            UiFactory.Place(cancel.GetComponent<RectTransform>(), 0.52f, 0.08f, 0.9f, 0.26f);
-            cancel.onClick.AddListener(ClosePassword);
+            WirePasswordCard(card);
             _passwordRoot.SetActive(false);
+        }
+
+        private void WirePasswordCard(GameObject card)
+        {
+            if (card == null)
+                return;
+
+            _passwordSubtitle = card.transform.Find("Heading/Subtitle")?.GetComponent<TextMeshProUGUI>();
+            roomPasswordInputField = card.transform.Find("FieldBlock/FieldWrap/RoomPassword")?.GetComponent<TMP_InputField>();
+            if (roomPasswordInputField != null)
+                roomPasswordInputField.contentType = TMP_InputField.ContentType.Password;
+
+            _passwordError = card.transform.Find("FieldBlock/PasswordError")?.GetComponent<TextMeshProUGUI>();
+            _passwordEyeIcon = card.transform.Find("FieldBlock/FieldWrap/Eye/Icon")?.GetComponent<Image>();
+
+            var eyeBtn = card.transform.Find("FieldBlock/FieldWrap/Eye")?.GetComponent<Button>();
+            if (eyeBtn != null)
+            {
+                eyeBtn.onClick.RemoveAllListeners();
+                eyeBtn.onClick.AddListener(TogglePasswordVisible);
+            }
+
+            var cancel = card.transform.Find("Buttons/Cancel")?.GetComponent<Button>();
+            if (cancel != null)
+            {
+                cancel.onClick.RemoveAllListeners();
+                cancel.onClick.AddListener(ClosePassword);
+                LobbyChrome.SetButtonCaption(cancel, GameText.Get("ui.common.cancel"), 16f, LobbyChrome.ExtraBold, LobbyChrome.TextDark);
+            }
+
+            _confirmPasswordButton = card.transform.Find("Buttons/Confirm")?.GetComponent<Button>();
+            if (_confirmPasswordButton != null)
+            {
+                _confirmPasswordButton.onClick.RemoveAllListeners();
+                LobbyChrome.SetButtonCaption(
+                    _confirmPasswordButton, GameText.Get("ui.common.join"), 16f, LobbyChrome.ExtraBold, LobbyChrome.White);
+            }
+
+            SetPasswordVisible(false);
+        }
+
+        private static GameObject BuildPasswordCardCore(Transform parent, int layer)
+        {
+            var card = new GameObject("Card", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup));
+            card.layer = layer;
+            if (parent != null)
+                card.transform.SetParent(parent, false);
+            var cardRt = card.GetComponent<RectTransform>();
+            cardRt.anchorMin = new Vector2(0.5f, 0.5f);
+            cardRt.anchorMax = new Vector2(0.5f, 0.5f);
+            cardRt.pivot = new Vector2(0.5f, 0.5f);
+            cardRt.sizeDelta = new Vector2(UiFactory.FigmaPx(328f), UiFactory.FigmaPx(420f));
+            var cardImg = card.GetComponent<Image>();
+            cardImg.sprite = UiFactory.SolidSprite;
+            cardImg.color = LobbyChrome.White;
+            LobbyChrome.ApplyRounded(card, 40f, 328, 420);
+            LobbyChrome.AddHardDepth(card.transform, LobbyChrome.SoftDepth, 40f, 328, 420);
+
+            var cardLayout = card.GetComponent<VerticalLayoutGroup>();
+            cardLayout.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(32f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(32f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(32f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(32f)));
+            cardLayout.spacing = 0f;
+            cardLayout.childAlignment = TextAnchor.UpperCenter;
+            cardLayout.childControlWidth = true;
+            cardLayout.childControlHeight = true;
+            cardLayout.childForceExpandWidth = true;
+            cardLayout.childForceExpandHeight = false;
+
+            var badgeWrap = new GameObject("Badge", typeof(RectTransform), typeof(LayoutElement));
+            badgeWrap.layer = layer;
+            badgeWrap.transform.SetParent(card.transform, false);
+            badgeWrap.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(104f);
+            var ring = new GameObject("Ring", typeof(RectTransform), typeof(Image));
+            ring.layer = layer;
+            ring.transform.SetParent(badgeWrap.transform, false);
+            var ringRt = ring.GetComponent<RectTransform>();
+            ringRt.anchorMin = new Vector2(0.5f, 1f);
+            ringRt.anchorMax = new Vector2(0.5f, 1f);
+            ringRt.pivot = new Vector2(0.5f, 1f);
+            ringRt.sizeDelta = new Vector2(UiFactory.FigmaPx(80f), UiFactory.FigmaPx(80f));
+            ring.GetComponent<Image>().sprite = UiFactory.SolidSprite;
+            ring.GetComponent<Image>().color = LobbyChrome.LockRing;
+            LobbyChrome.ApplyRounded(ring, 999f, 80, 80, true);
+            var core = new GameObject("Core", typeof(RectTransform), typeof(Image));
+            core.layer = layer;
+            core.transform.SetParent(ring.transform, false);
+            var coreRt = core.GetComponent<RectTransform>();
+            coreRt.anchorMin = new Vector2(0.5f, 0.5f);
+            coreRt.anchorMax = new Vector2(0.5f, 0.5f);
+            coreRt.sizeDelta = new Vector2(UiFactory.FigmaPx(48f), UiFactory.FigmaPx(48f));
+            core.GetComponent<Image>().sprite = UiFactory.SolidSprite;
+            core.GetComponent<Image>().color = LobbyChrome.AccentAlt;
+            LobbyChrome.ApplyRounded(core, 999f, 48, 48, true);
+            var lockGlyph = LobbyChrome.AddIcon(core.transform, LobbyChrome.IconLockWhite, 17.5f, 20f, LobbyChrome.White);
+            var lockLe = lockGlyph.GetComponent<LayoutElement>();
+            if (lockLe != null)
+                lockLe.ignoreLayout = true;
+            lockGlyph.rectTransform.anchoredPosition = Vector2.zero;
+
+            var heading = new GameObject("Heading", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            heading.layer = layer;
+            heading.transform.SetParent(card.transform, false);
+            heading.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(88f);
+            var headingLayout = heading.GetComponent<VerticalLayoutGroup>();
+            headingLayout.spacing = UiFactory.FigmaPx(8f);
+            headingLayout.padding = new RectOffset(0, 0, 0, Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
+            headingLayout.childAlignment = TextAnchor.UpperCenter;
+            headingLayout.childControlWidth = true;
+            headingLayout.childControlHeight = true;
+            headingLayout.childForceExpandWidth = true;
+            headingLayout.childForceExpandHeight = false;
+            UiFactory.CreateFigmaLabel(
+                heading.transform, "Title", GameText.Get("ui.lobby.password_dialog_title"),
+                24f, LobbyChrome.ExtraBold, LobbyChrome.AccentAlt, TextAlignmentOptions.Center, 0.07f);
+            var subtitle = UiFactory.CreateFigmaLabel(
+                heading.transform, "Subtitle", string.Empty,
+                14f, FontWeight.SemiBold, LobbyChrome.TextHint, TextAlignmentOptions.Center);
+            subtitle.enableWordWrapping = true;
+
+            var fieldBlock = new GameObject("FieldBlock", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            fieldBlock.layer = layer;
+            fieldBlock.transform.SetParent(card.transform, false);
+            fieldBlock.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(120f);
+            var fieldLayout = fieldBlock.GetComponent<VerticalLayoutGroup>();
+            fieldLayout.spacing = UiFactory.FigmaPx(8f);
+            fieldLayout.padding = new RectOffset(0, 0, 0, Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
+            fieldLayout.childControlWidth = true;
+            fieldLayout.childControlHeight = true;
+            fieldLayout.childForceExpandWidth = true;
+            fieldLayout.childForceExpandHeight = false;
+            UiFactory.CreateFigmaLabel(
+                fieldBlock.transform, "FieldLabel", GameText.Get("ui.lobby.password_caption"),
+                14f, LobbyChrome.ExtraBold, LobbyChrome.TextDark, TextAlignmentOptions.MidlineLeft, 0.041f);
+
+            var fieldWrap = new GameObject("FieldWrap", typeof(RectTransform), typeof(LayoutElement));
+            fieldWrap.layer = layer;
+            fieldWrap.transform.SetParent(fieldBlock.transform, false);
+            fieldWrap.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(56f);
+            var passwordField = LobbyChrome.CreateField(
+                fieldWrap.transform, "RoomPassword", GameText.Get("ui.common.password"), 56f, LobbyChrome.FieldBg, 20f, 48f);
+            Stretch(passwordField.GetComponent<RectTransform>());
+            passwordField.contentType = TMP_InputField.ContentType.Password;
+
+            var eyeBtn = new GameObject("Eye", typeof(RectTransform), typeof(Image), typeof(Button));
+            eyeBtn.layer = layer;
+            eyeBtn.transform.SetParent(fieldWrap.transform, false);
+            var eyeRt = eyeBtn.GetComponent<RectTransform>();
+            eyeRt.anchorMin = new Vector2(1f, 0.5f);
+            eyeRt.anchorMax = new Vector2(1f, 0.5f);
+            eyeRt.pivot = new Vector2(1f, 0.5f);
+            eyeRt.sizeDelta = new Vector2(UiFactory.FigmaPx(36f), UiFactory.FigmaPx(36f));
+            eyeRt.anchoredPosition = new Vector2(-UiFactory.FigmaPx(8f), 0f);
+            eyeBtn.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.001f);
+            var eyeIcon = LobbyChrome.AddIcon(eyeBtn.transform, LobbyChrome.IconEye, 18f, 16f, LobbyChrome.TextHint);
+            var eyeLe = eyeIcon.GetComponent<LayoutElement>();
+            if (eyeLe != null)
+                eyeLe.ignoreLayout = true;
+            eyeIcon.rectTransform.anchoredPosition = Vector2.zero;
+
+            UiFactory.CreateFigmaLabel(
+                fieldBlock.transform, "PasswordError", string.Empty,
+                12f, FontWeight.Bold, LobbyChrome.Error, TextAlignmentOptions.MidlineLeft, 0.0234f);
+
+            var buttons = new GameObject("Buttons", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            buttons.layer = layer;
+            buttons.transform.SetParent(card.transform, false);
+            buttons.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(56f);
+            var buttonsLayout = buttons.GetComponent<HorizontalLayoutGroup>();
+            buttonsLayout.spacing = UiFactory.FigmaPx(12f);
+            buttonsLayout.childControlWidth = true;
+            buttonsLayout.childControlHeight = true;
+            buttonsLayout.childForceExpandWidth = true;
+            buttonsLayout.childForceExpandHeight = true;
+
+            var cancel = LobbyChrome.CreateShadowButton(
+                buttons.transform, "Cancel", LobbyChrome.ShadowKind.Neutral, 56f, 16f, null);
+            LobbyChrome.SetButtonCaption(cancel, GameText.Get("ui.common.cancel"), 16f, LobbyChrome.ExtraBold, LobbyChrome.TextDark);
+
+            var confirm = LobbyChrome.CreateShadowButton(
+                buttons.transform, "Confirm", LobbyChrome.ShadowKind.Primary, 56f, 16f, null);
+            LobbyChrome.SetButtonCaption(confirm, GameText.Get("ui.common.join"), 16f, LobbyChrome.ExtraBold, LobbyChrome.White);
+
+            return card;
+        }
+
+        private void TogglePasswordVisible()
+        {
+            SetPasswordVisible(!_passwordVisible);
+        }
+
+        private void SetPasswordVisible(bool visible)
+        {
+            _passwordVisible = visible;
+            if (roomPasswordInputField != null)
+            {
+                roomPasswordInputField.contentType = visible
+                    ? TMP_InputField.ContentType.Standard
+                    : TMP_InputField.ContentType.Password;
+                roomPasswordInputField.ForceLabelUpdate();
+            }
+
+            if (_passwordEyeIcon != null)
+                _passwordEyeIcon.sprite = LobbyChrome.LoadIcon(visible ? LobbyChrome.IconEyeSlash : LobbyChrome.IconEye);
         }
 
         private void BuildWaitingPanel()
         {
-            _waitingRoot = new GameObject("Waiting", typeof(RectTransform));
+            _waitingRoot = new GameObject("Waiting", typeof(RectTransform), typeof(VerticalLayoutGroup));
             _waitingRoot.layer = gameObject.layer;
             _waitingRoot.transform.SetParent(transform, false);
             Stretch((RectTransform)_waitingRoot.transform);
+            var layout = _waitingRoot.GetComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(56f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
+            layout.spacing = UiFactory.FigmaPx(16f);
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
 
-            var caption = UiFactory.CreateLabel(_waitingRoot.transform, "WaitingTitle", GameText.Get("ui.lobby.waiting_title"), 40, TextAnchor.MiddleCenter);
-            UiFactory.Place(caption.rectTransform, 0.08f, 0.84f, 0.92f, 0.94f);
+            var caption = UiFactory.CreateFigmaLabel(
+                _waitingRoot.transform, "WaitingTitle", GameText.Get("ui.lobby.waiting_title"),
+                36f, LobbyChrome.ExtraBold, LobbyChrome.Accent, TextAlignmentOptions.Center);
+            caption.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(48f);
 
-            _waitingLabel = UiFactory.CreateLabel(_waitingRoot.transform, "WaitingBody", string.Empty, 28, TextAnchor.UpperCenter);
-            UiFactory.Place(_waitingLabel.rectTransform, 0.1f, 0.36f, 0.9f, 0.8f);
+            _waitingLabel = UiFactory.CreateFigmaLabel(
+                _waitingRoot.transform, "WaitingBody", string.Empty,
+                16f, FontWeight.Bold, LobbyChrome.TextMuted, TextAlignmentOptions.Top);
+            _waitingLabel.enableWordWrapping = true;
+            var bodyLe = _waitingLabel.gameObject.AddComponent<LayoutElement>();
+            bodyLe.flexibleHeight = 1f;
+            bodyLe.minHeight = UiFactory.FigmaPx(160f);
 
-            _startButton = UiFactory.CreatePrimaryButton(_waitingRoot.transform, GameText.Get("ui.common.start"));
-            UiFactory.Place(_startButton.GetComponent<RectTransform>(), 0.18f, 0.2f, 0.82f, 0.3f);
-            _startButton.onClick.AddListener(StartWaitingMatch);
+            _startButton = LobbyChrome.CreateShadowButton(
+                _waitingRoot.transform, "Start", LobbyChrome.ShadowKind.Primary, 64f, 16f, StartWaitingMatch);
+            LobbyChrome.SetButtonCaption(_startButton, GameText.Get("ui.common.start"), 18f, LobbyChrome.ExtraBold, LobbyChrome.White);
 
-            var leave = UiFactory.CreateDestructiveButton(_waitingRoot.transform, GameText.Get("ui.lobby.leave_room"));
-            UiFactory.Place(leave.GetComponent<RectTransform>(), 0.18f, 0.08f, 0.82f, 0.17f);
-            leave.onClick.AddListener(LeaveWaitingMatch);
+            LobbyChrome.CreateOutlineButton(
+                _waitingRoot.transform, "Leave", GameText.Get("ui.lobby.leave_room"), 64f, 12f, LeaveWaitingMatch);
+
             _waitingRoot.SetActive(false);
+        }
+
+        public static GameObject BuildRowTemplateForBake(Transform parent)
+        {
+            return BuildRowTemplateCore(parent, parent != null ? parent.gameObject.layer : 0);
         }
 
         private GameObject BuildRowTemplate()
         {
+            if (LobbyChrome.PreferPrefabs)
+            {
+                var prefab = UiPrefabCatalog.Active?.lobbyRoomRow;
+                if (prefab != null)
+                {
+                    var go = UiFactory.InstantiateControl(prefab, transform, "LobbyRow");
+                    go.SetActive(false);
+                    var view = go.GetComponent<LobbyRoomRow>();
+                    if (view != null)
+                        view.ResolveBindings();
+                    return go;
+                }
+            }
+
+            return BuildRowTemplateCore(transform, gameObject.layer);
+        }
+
+        private static GameObject BuildRowTemplateCore(Transform parent, int layer)
+        {
             var row = new GameObject("LobbyRow", typeof(RectTransform), typeof(Image), typeof(LayoutElement), typeof(LobbyRoomRow));
-            row.layer = gameObject.layer;
-            row.GetComponent<Image>().color = UIThemeConfig.CardBg;
+            row.layer = layer;
+            if (parent != null)
+                row.transform.SetParent(parent, false);
+            var bg = row.GetComponent<Image>();
+            bg.sprite = UiFactory.SolidSprite;
+            bg.color = LobbyChrome.PageBg;
+            LobbyChrome.ApplyRounded(row, 16f, 303, 76);
             var element = row.GetComponent<LayoutElement>();
-            element.minHeight = 92f;
-            element.preferredHeight = 92f;
+            element.minHeight = UiFactory.FigmaPx(76f);
+            element.preferredHeight = UiFactory.FigmaPx(76f);
 
-            var name = UiFactory.CreateLabel(row.transform, "RoomName", GameText.Get("ui.lobby.room_default"), 26, TextAnchor.MiddleLeft);
-            UiFactory.Place(name.rectTransform, 0.04f, 0.46f, 0.62f, 0.92f);
-            var occupancy = UiFactory.CreateLabel(row.transform, "Occupancy", "0/4", 24, TextAnchor.MiddleLeft);
-            UiFactory.Place(occupancy.rectTransform, 0.04f, 0.08f, 0.28f, 0.46f);
+            var pad = new GameObject("Pad", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            pad.layer = layer;
+            pad.transform.SetParent(row.transform, false);
+            Stretch(pad.GetComponent<RectTransform>());
+            var h = pad.GetComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(16f)));
+            h.spacing = UiFactory.FigmaPx(12f);
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = false;
+            h.childControlHeight = true;
+            h.childForceExpandWidth = false;
+            h.childForceExpandHeight = true;
 
-            var lockIcon = new GameObject("LockIcon", typeof(RectTransform), typeof(Image));
-            lockIcon.layer = gameObject.layer;
-            lockIcon.transform.SetParent(row.transform, false);
-            lockIcon.GetComponent<Image>().color = new Color(0.95f, 0.78f, 0.28f, 1f);
-            UiFactory.Place(lockIcon.GetComponent<RectTransform>(), 0.3f, 0.18f, 0.4f, 0.42f);
-            var lockCaption = UiFactory.CreateLabel(lockIcon.transform, "Caption", GameText.Get("ui.lobby.password_badge"), 16, TextAnchor.MiddleCenter);
-            Stretch(lockCaption.rectTransform);
+            var copy = new GameObject("Copy", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            copy.layer = layer;
+            copy.transform.SetParent(pad.transform, false);
+            copy.GetComponent<LayoutElement>().flexibleWidth = 1f;
+            var copyLayout = copy.GetComponent<VerticalLayoutGroup>();
+            copyLayout.spacing = UiFactory.FigmaPx(4f);
+            copyLayout.childAlignment = TextAnchor.MiddleLeft;
+            copyLayout.childControlWidth = true;
+            copyLayout.childControlHeight = true;
+            copyLayout.childForceExpandWidth = true;
+            copyLayout.childForceExpandHeight = false;
 
-            var join = UiFactory.CreatePrimaryButton(row.transform, GameText.Get("ui.common.join"));
-            UiFactory.Place(join.GetComponent<RectTransform>(), 0.68f, 0.18f, 0.96f, 0.82f);
+            var titleRow = new GameObject("TitleRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            titleRow.layer = layer;
+            titleRow.transform.SetParent(copy.transform, false);
+            titleRow.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(28f);
+            var titleLayout = titleRow.GetComponent<HorizontalLayoutGroup>();
+            titleLayout.spacing = UiFactory.FigmaPx(8f);
+            titleLayout.childAlignment = TextAnchor.MiddleLeft;
+            titleLayout.childControlWidth = false;
+            titleLayout.childControlHeight = true;
+            titleLayout.childForceExpandWidth = false;
+            titleLayout.childForceExpandHeight = true;
+
+            var name = UiFactory.CreateFigmaLabel(
+                titleRow.transform, "RoomName", GameText.Get("ui.lobby.room_default"),
+                18f, LobbyChrome.ExtraBold, LobbyChrome.TextDark, TextAlignmentOptions.MidlineLeft);
+            name.enableWordWrapping = false;
+            name.overflowMode = TextOverflowModes.Ellipsis;
+            var nameLe = name.gameObject.AddComponent<LayoutElement>();
+            nameLe.flexibleWidth = 1f;
+
+            var lockIcon = LobbyChrome.AddIcon(titleRow.transform, LobbyChrome.IconLock, 10.5f, 12f, LobbyChrome.TextMuted).gameObject;
+            lockIcon.name = "LockIcon";
+            var trophyIcon = LobbyChrome.AddIcon(titleRow.transform, LobbyChrome.IconTrophy, 13.5f, 12f, LobbyChrome.AccentAlt).gameObject;
+            trophyIcon.name = "TrophyIcon";
+            trophyIcon.SetActive(false);
+
+            var meta = new GameObject("Meta", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            meta.layer = layer;
+            meta.transform.SetParent(copy.transform, false);
+            meta.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(16f);
+            var metaLayout = meta.GetComponent<HorizontalLayoutGroup>();
+            metaLayout.spacing = UiFactory.FigmaPx(8f);
+            metaLayout.childAlignment = TextAnchor.MiddleLeft;
+            metaLayout.childControlWidth = false;
+            metaLayout.childControlHeight = true;
+            metaLayout.childForceExpandWidth = false;
+            metaLayout.childForceExpandHeight = true;
+
+            var occupancy = UiFactory.CreateFigmaLabel(
+                meta.transform, "Occupancy", "0/4",
+                12f, FontWeight.Bold, LobbyChrome.TextMuted, TextAlignmentOptions.MidlineLeft, 0.0938f);
+            var fill = LobbyChrome.CreateProgressBar(meta.transform, 0f);
+
+            var join = LobbyChrome.CreateShadowButton(
+                pad.transform, "Join", LobbyChrome.ShadowKind.Primary, 40f, 12f, null);
+            join.GetComponent<LayoutElement>().flexibleWidth = 0f;
+            join.GetComponent<LayoutElement>().preferredWidth = UiFactory.FigmaPx(104f);
+            join.GetComponent<LayoutElement>().minWidth = UiFactory.FigmaPx(96f);
+            LobbyChrome.SetButtonCaption(join, GameText.Get("ui.common.join"), 16f, LobbyChrome.ExtraBold, LobbyChrome.White);
 
             var view = row.GetComponent<LobbyRoomRow>();
-            view.Capture(name, occupancy, lockIcon, join);
+            view.Capture(name, occupancy, lockIcon, trophyIcon, fill, join, bg);
             return row;
         }
 
         private static RectTransform CreateScroll(Transform parent, out RectTransform content)
         {
-            var scrollObject = new GameObject("Scroll", typeof(RectTransform), typeof(Image), typeof(ScrollRect));
+            var scrollObject = new GameObject("Scroll", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(LayoutElement));
             scrollObject.layer = parent.gameObject.layer;
             scrollObject.transform.SetParent(parent, false);
-            scrollObject.GetComponent<Image>().color = UIThemeConfig.PanelBg;
+            var scrollImg = scrollObject.GetComponent<Image>();
+            scrollImg.sprite = UiFactory.SolidSprite;
+            scrollImg.color = Color.clear;
+            scrollImg.raycastTarget = true;
             var scroll = scrollObject.GetComponent<ScrollRect>();
             scroll.horizontal = false;
             scroll.vertical = true;
@@ -829,7 +1459,10 @@ namespace Yahtzee.UI
             viewport.layer = parent.gameObject.layer;
             viewport.transform.SetParent(scrollObject.transform, false);
             Stretch((RectTransform)viewport.transform);
-            viewport.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.02f);
+            var viewportImg = viewport.GetComponent<Image>();
+            viewportImg.sprite = UiFactory.SolidSprite;
+            viewportImg.color = Color.clear;
+            viewportImg.raycastTarget = true;
             viewport.GetComponent<Mask>().showMaskGraphic = false;
 
             var contentObject = new GameObject("Content", typeof(RectTransform));
@@ -847,117 +1480,6 @@ namespace Yahtzee.UI
             return (RectTransform)scrollObject.transform;
         }
 
-        private static TMP_InputField CreateTmpInput(Transform parent, string name, string placeholder)
-        {
-            var root = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
-            root.layer = parent.gameObject.layer;
-            root.transform.SetParent(parent, false);
-            root.GetComponent<Image>().color = new Color(0.96f, 0.94f, 0.88f, 1f);
-
-            var text = new GameObject("Text", typeof(RectTransform));
-            text.layer = root.layer;
-            text.transform.SetParent(root.transform, false);
-            var textRect = text.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = new Vector2(16f, 8f);
-            textRect.offsetMax = new Vector2(-16f, -8f);
-            var tmp = text.AddComponent<TextMeshProUGUI>();
-            tmp.fontSize = 28f;
-            tmp.color = new Color(0.1f, 0.12f, 0.1f, 1f);
-            tmp.alignment = TextAlignmentOptions.MidlineLeft;
-            tmp.raycastTarget = false;
-            var font = Resources.Load("TMP Settings") != null ? TMP_Settings.defaultFontAsset : null;
-            if (font != null)
-                tmp.font = font;
-
-            var hintObject = new GameObject("Placeholder", typeof(RectTransform));
-            hintObject.layer = root.layer;
-            hintObject.transform.SetParent(root.transform, false);
-            var hintRect = hintObject.GetComponent<RectTransform>();
-            hintRect.anchorMin = Vector2.zero;
-            hintRect.anchorMax = Vector2.one;
-            hintRect.offsetMin = new Vector2(16f, 8f);
-            hintRect.offsetMax = new Vector2(-16f, -8f);
-            var hint = hintObject.AddComponent<TextMeshProUGUI>();
-            hint.text = placeholder;
-            hint.fontSize = 28f;
-            hint.fontStyle = FontStyles.Italic;
-            hint.color = new Color(0.35f, 0.38f, 0.34f, 0.8f);
-            hint.alignment = TextAlignmentOptions.MidlineLeft;
-            hint.raycastTarget = false;
-            if (font != null)
-                hint.font = font;
-
-            var field = root.GetComponent<TMP_InputField>();
-            field.textViewport = textRect;
-            field.textComponent = tmp;
-            field.placeholder = hint;
-            field.lineType = TMP_InputField.LineType.SingleLine;
-            return field;
-        }
-
-        private static Toggle CreateToggle(Transform parent, string name, string caption, float xMin, float yMin, float xMax, float yMax, bool on)
-        {
-            var root = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Toggle));
-            root.layer = parent.gameObject.layer;
-            root.transform.SetParent(parent, false);
-            UiFactory.Place(root.GetComponent<RectTransform>(), xMin, yMin, xMax, yMax);
-            var hit = root.GetComponent<Image>();
-            hit.color = new Color(1f, 1f, 1f, 0.08f);
-            hit.raycastTarget = true;
-
-            var box = new GameObject("Box", typeof(RectTransform), typeof(Image));
-            box.layer = root.layer;
-            box.transform.SetParent(root.transform, false);
-            var boxRect = box.GetComponent<RectTransform>();
-            boxRect.anchorMin = new Vector2(0f, 0.5f);
-            boxRect.anchorMax = new Vector2(0f, 0.5f);
-            boxRect.pivot = new Vector2(0f, 0.5f);
-            boxRect.sizeDelta = new Vector2(36f, 36f);
-            boxRect.anchoredPosition = new Vector2(8f, 0f);
-            var boxImage = box.GetComponent<Image>();
-            boxImage.raycastTarget = false;
-
-            var mark = new GameObject("Check", typeof(RectTransform), typeof(Image));
-            mark.layer = root.layer;
-            mark.transform.SetParent(box.transform, false);
-            var markRect = mark.GetComponent<RectTransform>();
-            markRect.anchorMin = new Vector2(0.22f, 0.22f);
-            markRect.anchorMax = new Vector2(0.78f, 0.78f);
-            markRect.offsetMin = Vector2.zero;
-            markRect.offsetMax = Vector2.zero;
-            markRect.localScale = Vector3.one;
-            var markImage = mark.GetComponent<Image>();
-            markImage.color = new Color(0.93f, 0.96f, 0.9f, 1f);
-            markImage.raycastTarget = false;
-
-            var label = UiFactory.CreateLabel(root.transform, "Caption", caption, 22, TextAnchor.MiddleLeft);
-            var labelRect = label.rectTransform;
-            labelRect.anchorMin = new Vector2(0f, 0f);
-            labelRect.anchorMax = new Vector2(1f, 1f);
-            labelRect.offsetMin = new Vector2(52f, 0f);
-            labelRect.offsetMax = new Vector2(-8f, 0f);
-            labelRect.localScale = Vector3.one;
-
-            var toggle = root.GetComponent<Toggle>();
-            toggle.targetGraphic = hit;
-            toggle.graphic = null;
-            toggle.toggleTransition = Toggle.ToggleTransition.None;
-            toggle.onValueChanged.AddListener(value => ApplyToggleMark(boxImage, mark, value));
-            toggle.SetIsOnWithoutNotify(on);
-            ApplyToggleMark(boxImage, mark, on);
-            return toggle;
-        }
-
-        private static void ApplyToggleMark(Image box, GameObject mark, bool on)
-        {
-            if (box != null)
-                box.color = on ? new Color(0.16f, 0.45f, 0.28f, 1f) : new Color(0.93f, 0.9f, 0.82f, 1f);
-            if (mark != null)
-                mark.SetActive(on);
-        }
-
         private static void Stretch(RectTransform rect)
         {
             rect.anchorMin = Vector2.zero;
@@ -965,58 +1487,6 @@ namespace Yahtzee.UI
             rect.offsetMin = Vector2.zero;
             rect.offsetMax = Vector2.zero;
             rect.localScale = Vector3.one;
-        }
-    }
-
-    public sealed class LobbyRoomRow : MonoBehaviour
-    {
-        [SerializeField] private Text roomNameLabel;
-        [SerializeField] private Text occupancyLabel;
-        [SerializeField] private GameObject lockIcon;
-        [SerializeField] private Button joinButton;
-
-        private Action _join;
-
-        public void Capture(Text nameLabel, Text occupancy, GameObject lockObject, Button join)
-        {
-            roomNameLabel = nameLabel;
-            occupancyLabel = occupancy;
-            lockIcon = lockObject;
-            joinButton = join;
-        }
-
-        public void Bind(LobbyRoomDto room, Action join)
-        {
-            _join = join;
-            if (roomNameLabel != null)
-            {
-                var title = room != null && !string.IsNullOrWhiteSpace(room.RoomName)
-                    ? room.RoomName
-                    : GameText.Get("ui.lobby.room_default");
-                if (room != null && room.IsAsync)
-                    title = title + " · " + GameText.Get("ui.lobby.async_badge");
-                roomNameLabel.text = title;
-            }
-
-            if (occupancyLabel != null)
-            {
-                var current = room != null ? room.CurrentPlayersCount : 0;
-                var max = room != null ? room.MaxPlayers : 0;
-                occupancyLabel.text = current.ToString(CultureInfo.InvariantCulture) + "/" + max.ToString(CultureInfo.InvariantCulture);
-            }
-
-            if (lockIcon != null)
-                lockIcon.SetActive(room != null && room.HasPassword);
-            if (joinButton != null)
-            {
-                joinButton.onClick.RemoveListener(ClickJoin);
-                joinButton.onClick.AddListener(ClickJoin);
-            }
-        }
-
-        private void ClickJoin()
-        {
-            _join?.Invoke();
         }
     }
 }

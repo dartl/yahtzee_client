@@ -32,6 +32,16 @@ namespace Yahtzee.UI
         public GameObject btnModeBackOutline;
         public GameObject btnModeNeutral;
 
+        [Header("Lobby (list / create / password)")]
+        [Tooltip("Blue hard-depth CTA (Create / Join / confirm). Text & icons set in code.")]
+        public GameObject btnLobbyPrimary;
+        [Tooltip("White hard-depth button (Refresh / Cancel). Text & icons set in code.")]
+        public GameObject btnLobbyNeutral;
+        public GameObject lobbyInputField;
+        public GameObject lobbyPillToggle;
+        public GameObject lobbyRoomRow;
+        public GameObject lobbyPasswordCard;
+
         [Header("Gameplay")]
         public GameObject scoreCell;
         public GameObject playerChip;

@@ -29,6 +29,12 @@ MonoBehaviour:
   btnModeTutorial: {fileID: 1895455184767400448, guid: cc70fda3c4b03ab48a41cea04aee110a, type: 3}
   btnModeBackOutline: {fileID: 2206797185901782593, guid: 6a9eb16136f1cc747bb8f24467d9c671, type: 3}
   btnModeNeutral: {fileID: 6944314337698763774, guid: 2484e5af5629cad45a07722e977d430c, type: 3}
+  btnLobbyPrimary: {fileID: 1469692114705962721, guid: 8ea37dce62d6d024cb46524b997db14c, type: 3}
+  btnLobbyNeutral: {fileID: 3081406018728643220, guid: 3ca4fa31804b209449e9da22a65a78b4, type: 3}
+  lobbyInputField: {fileID: 7735915689398611861, guid: 21d0cbf4ad89a2942ab4bcc0acf164ec, type: 3}
+  lobbyPillToggle: {fileID: 3389894540474452813, guid: 9cd8ac43f378ca441b17d3e8b81e9056, type: 3}
+  lobbyRoomRow: {fileID: 6505910967154551924, guid: 2a67f73d87269844a8a6bef03d22b8be, type: 3}
+  lobbyPasswordCard: {fileID: 3376897354140993870, guid: 2a016b7f112d91743b026c21fbc4d1e5, type: 3}
   scoreCell: {fileID: 5683914991889702684, guid: a002e0395ccb7144f82a17b3ed103a94, type: 3}
   playerChip: {fileID: 6150856572465364531, guid: d3a3d7a04aaf71a4aba32012a91e0982, type: 3}
   playerScoreStrip: {fileID: 1561558989313539869, guid: dbd1b6297ad96004883d6009c43ad380, type: 3}

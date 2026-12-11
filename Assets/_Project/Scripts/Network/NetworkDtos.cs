@@ -342,9 +342,20 @@ namespace Yahtzee.Network
         public int? TurnGraceDays { get; set; }
         public int? TurnDurationSeconds { get; set; }
 
+        /// <summary>Client-only: pinned active async match at the top of the lobby list.</summary>
+        [JsonIgnore]
+        public bool IsActiveMatch { get; set; }
+
+        [JsonIgnore]
+        public bool IsMyTurn { get; set; }
+
+        [JsonIgnore]
+        public string TurnDeadlineAt { get; set; }
+
         [JsonIgnore]
         public bool IsAsync =>
-            string.Equals(PlayMode, "async", StringComparison.OrdinalIgnoreCase);
+            string.Equals(PlayMode, "async", StringComparison.OrdinalIgnoreCase)
+            || IsActiveMatch;
     }
 
     public sealed class LobbyListResponseDto

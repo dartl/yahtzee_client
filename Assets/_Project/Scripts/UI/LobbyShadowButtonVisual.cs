@@ -63,12 +63,21 @@ namespace Yahtzee.UI
                 face = transform.Find("Face")?.GetComponent<Image>();
             if (depth == null)
                 depth = transform.Find("DepthLedge")?.GetComponent<Image>();
+
+            var faceColor = selected ? LobbyChrome.AccentAlt : LobbyChrome.White;
+            var depthColor = selected ? LobbyChrome.AccentDepth : LobbyChrome.SoftDepthStrong;
             if (face != null)
-                face.color = selected ? LobbyChrome.AccentAlt : LobbyChrome.White;
+                face.color = faceColor;
             if (depth != null)
-                depth.color = selected ? LobbyChrome.AccentDepth : LobbyChrome.SoftDepthStrong;
-            normalFace = face != null ? face.color : normalFace;
-            normalDepth = depth != null ? depth.color : normalDepth;
+                depth.color = depthColor;
+            normalFace = faceColor;
+            normalDepth = depthColor;
+
+            // UiButtonPressMotion LateUpdate lerps Face back to its cached rest tint —
+            // without rebinding, the default Primary chip stayed blue forever.
+            var motion = GetComponent<UiButtonPressMotion>();
+            if (motion != null)
+                motion.BindRestFace(faceColor);
         }
     }
 }

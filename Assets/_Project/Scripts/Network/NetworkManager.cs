@@ -175,6 +175,8 @@ namespace Yahtzee.Network
             _apiBaseUrl = config.ApiBaseUrl;
             _pingIntervalSeconds = config.PingIntervalSeconds;
             _token = PlayerPrefs.GetString(config.TokenPrefKey, string.Empty);
+            PushNotificationBootstrap.EnsureExists();
+            PushTokenBridge.EnsureExists();
         }
 
         private void OnDestroy()
@@ -364,6 +366,7 @@ namespace Yahtzee.Network
             SkinManager.Remember(auth.User);
             PlayerPrefs.SetString(YahtzeeConfig.Current.TokenPrefKey, _token);
             PlayerPrefs.Save();
+            PushTokenBridge.EnsureExists();
             return true;
         }
 
@@ -1013,6 +1016,52 @@ namespace Yahtzee.Network
                 parsed.Matches = Array.Empty<MyMatchItemDto>();
 
             return parsed;
+        }
+
+        public async Task RegisterPushToken(string token, string platform, string provider = "fcm")
+        {
+            if (string.IsNullOrWhiteSpace(token))
+                return;
+            if (!PushSettings.TurnNotificationsEnabled)
+                return;
+
+            var body = new JObject
+            {
+                ["token"] = token.Trim(),
+                ["platform"] = string.IsNullOrWhiteSpace(platform) ? "pc" : platform.Trim().ToLowerInvariant(),
+                ["provider"] = string.IsNullOrWhiteSpace(provider) ? "fcm" : provider.Trim().ToLowerInvariant(),
+            };
+
+            var response = await SendAsync(
+                UnityWebRequest.kHttpVerbPOST,
+                "/api/device/push-token",
+                body.ToString(Formatting.None),
+                "application/json",
+                true);
+            ThrowIfBanned(response);
+            if (!response.IsSuccess)
+                throw NetworkException.From(response.StatusCode, response.Body);
+        }
+
+        public async Task UnregisterPushToken(string token)
+        {
+            if (string.IsNullOrWhiteSpace(token))
+                return;
+
+            var body = new JObject
+            {
+                ["token"] = token.Trim(),
+            };
+
+            var response = await SendAsync(
+                UnityWebRequest.kHttpVerbDELETE,
+                "/api/device/push-token",
+                body.ToString(Formatting.None),
+                "application/json",
+                true);
+            ThrowIfBanned(response);
+            if (!response.IsSuccess)
+                throw NetworkException.From(response.StatusCode, response.Body);
         }
 
         public async Task<bool> JoinLobbyWithPassword(string matchId, string password)

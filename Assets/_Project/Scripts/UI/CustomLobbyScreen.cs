@@ -16,7 +16,7 @@ namespace Yahtzee.UI
 
         private static readonly int[] TurnChoices = { 30, 60, 90, 120 };
         private static readonly int[] GraceDayChoices = { 1, 2, 3 };
-        private const int RoomNameLimit = 20;
+        private const int RoomNameLimit = 40;
 
         private int _players = 2;
         private int _turnSeconds = 60;
@@ -130,6 +130,13 @@ namespace Yahtzee.UI
                 return;
             }
 
+            var roomName = _roomNameInput != null ? _roomNameInput.text?.Trim() : null;
+            if (string.IsNullOrWhiteSpace(roomName))
+            {
+                SetStatus(GameText.Get("ui.lobby.room_name_required"), LobbyChrome.Error);
+                return;
+            }
+
             _busy = true;
             if (_createButton != null)
                 _createButton.interactable = false;
@@ -138,7 +145,6 @@ namespace Yahtzee.UI
             try
             {
                 var password = _passwordInput != null ? _passwordInput.text : null;
-                var roomName = _roomNameInput != null ? _roomNameInput.text : null;
                 MatchState match;
                 try
                 {
@@ -318,7 +324,7 @@ namespace Yahtzee.UI
             for (var i = 0; i < _playerButtons.Length; i++)
             {
                 var count = i + 2;
-                LobbyChrome.PaintChip(_playerButtons[i], count == _players, true);
+                LobbyChrome.PaintChip(_playerButtons[i], count == _players, false);
             }
         }
 
@@ -481,11 +487,11 @@ namespace Yahtzee.UI
             spacer.transform.SetParent(header.transform, false);
             spacer.GetComponent<LayoutElement>().flexibleWidth = 1f;
             _nameCounter = UiFactory.CreateFigmaLabel(
-                header.transform, "Counter", "0 / 20",
+                header.transform, "Counter", "0 / 40",
                 11f, FontWeight.Bold, LobbyChrome.TextHint, TextAlignmentOptions.MidlineRight);
 
             _roomNameInput = LobbyChrome.CreateField(
-                block, "RoomName", GameText.Get("ui.common.optional"), 56f, LobbyChrome.White);
+                block, "RoomName", GameText.Get("ui.lobby.room_name_placeholder"), 56f, LobbyChrome.White);
             var nameFieldLe = _roomNameInput.GetComponent<LayoutElement>() ?? _roomNameInput.gameObject.AddComponent<LayoutElement>();
             nameFieldLe.preferredHeight = UiFactory.FigmaPx(56f);
             nameFieldLe.minHeight = nameFieldLe.preferredHeight;
@@ -497,30 +503,28 @@ namespace Yahtzee.UI
                 UpdateNameCounter();
                 RefreshSummary();
             });
+            UpdateNameCounter();
         }
 
         private void BuildPlayersSection(Transform parent)
         {
             var block = Section(parent, "Players");
             Caption(block, GameText.Get("ui.lobby.player_count"));
-            var row = ChipRow(block, "PlayerRow", 64f);
-            var labels = new[]
-            {
-                GameText.Get("ui.lobby.player_duel"),
-                GameText.Get("ui.lobby.player_trio"),
-                GameText.Get("ui.lobby.player_table"),
-            };
+            // Number only — drop Дуэль/Трио/Стол subtitles.
+            var row = ChipRow(block, "PlayerRow", 48f);
             _playerButtons = new Button[3];
             for (var i = 0; i < 3; i++)
             {
                 var count = i + 2;
                 _playerButtons[i] = LobbyChrome.CreateLabeledChip(
-                    row, count.ToString(CultureInfo.InvariantCulture),
+                    row,
                     count.ToString(CultureInfo.InvariantCulture),
-                    labels[i].ToUpperInvariant(),
-                    64f,
+                    count.ToString(CultureInfo.InvariantCulture),
+                    null,
+                    48f,
                     count == _players,
-                    () => SelectPlayers(count));
+                    () => SelectPlayers(count),
+                    20f);
             }
         }
 
@@ -592,8 +596,13 @@ namespace Yahtzee.UI
 
             var hint = UiFactory.CreateFigmaLabel(
                 _graceBlock.transform, "GraceHint", GameText.Get("ui.lobby.hint_turn_days"),
-                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.MidlineLeft);
-            hint.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(18f);
+                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.TopLeft);
+            hint.enableWordWrapping = true;
+            hint.overflowMode = TextOverflowModes.Overflow;
+            var hintLe = hint.gameObject.AddComponent<LayoutElement>();
+            hintLe.preferredHeight = UiFactory.FigmaPx(36f);
+            hintLe.minHeight = UiFactory.FigmaPx(36f);
+            hintLe.flexibleHeight = 0f;
             _graceBlock.SetActive(false);
         }
 
@@ -610,6 +619,7 @@ namespace Yahtzee.UI
             LobbyChrome.AddHardDepth(_passwordInput.gameObject.transform, LobbyChrome.SoftDepth, 16f, 335, 56);
             UiFactory.Stretch(_passwordInput.GetComponent<RectTransform>());
             _passwordInput.contentType = TMP_InputField.ContentType.Password;
+            _passwordInput.ForceLabelUpdate();
             _passwordInput.onValueChanged.AddListener(_ => RefreshSummary());
 
             var eyeBtn = new GameObject("Eye", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -619,10 +629,10 @@ namespace Yahtzee.UI
             eyeRt.anchorMin = new Vector2(1f, 0.5f);
             eyeRt.anchorMax = new Vector2(1f, 0.5f);
             eyeRt.pivot = new Vector2(1f, 0.5f);
-            eyeRt.sizeDelta = new Vector2(UiFactory.FigmaPx(36f), UiFactory.FigmaPx(36f));
-            eyeRt.anchoredPosition = new Vector2(-UiFactory.FigmaPx(8f), 0f);
+            eyeRt.sizeDelta = new Vector2(UiFactory.FigmaPx(44f), UiFactory.FigmaPx(44f));
+            eyeRt.anchoredPosition = new Vector2(-UiFactory.FigmaPx(6f), 0f);
             eyeBtn.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.001f);
-            _passwordEyeIcon = LobbyChrome.AddIcon(eyeBtn.transform, LobbyChrome.IconEyeSlash, 20f, 16f, LobbyChrome.TextHint);
+            _passwordEyeIcon = LobbyChrome.AddIcon(eyeBtn.transform, LobbyChrome.IconEyeSlash, 28f, 28f, LobbyChrome.TextHint);
             var eyeLe = _passwordEyeIcon.GetComponent<LayoutElement>();
             if (eyeLe != null)
                 eyeLe.ignoreLayout = true;
@@ -631,8 +641,13 @@ namespace Yahtzee.UI
 
             var hint = UiFactory.CreateFigmaLabel(
                 block, "PasswordHint", GameText.Get("ui.lobby.hint_password_open"),
-                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.MidlineLeft);
-            hint.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(18f);
+                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.TopLeft);
+            hint.enableWordWrapping = true;
+            hint.overflowMode = TextOverflowModes.Overflow;
+            var hintLe = hint.gameObject.AddComponent<LayoutElement>();
+            hintLe.preferredHeight = UiFactory.FigmaPx(32f);
+            hintLe.minHeight = UiFactory.FigmaPx(32f);
+            hintLe.flexibleHeight = 0f;
         }
 
         private void BuildFooter(Transform parent)

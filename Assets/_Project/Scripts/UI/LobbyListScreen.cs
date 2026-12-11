@@ -1222,10 +1222,10 @@ namespace Yahtzee.UI
             eyeRt.anchorMin = new Vector2(1f, 0.5f);
             eyeRt.anchorMax = new Vector2(1f, 0.5f);
             eyeRt.pivot = new Vector2(1f, 0.5f);
-            eyeRt.sizeDelta = new Vector2(UiFactory.FigmaPx(36f), UiFactory.FigmaPx(36f));
-            eyeRt.anchoredPosition = new Vector2(-UiFactory.FigmaPx(8f), 0f);
+            eyeRt.sizeDelta = new Vector2(UiFactory.FigmaPx(44f), UiFactory.FigmaPx(44f));
+            eyeRt.anchoredPosition = new Vector2(-UiFactory.FigmaPx(6f), 0f);
             eyeBtn.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.001f);
-            var eyeIcon = LobbyChrome.AddIcon(eyeBtn.transform, LobbyChrome.IconEye, 18f, 16f, LobbyChrome.TextHint);
+            var eyeIcon = LobbyChrome.AddIcon(eyeBtn.transform, LobbyChrome.IconEyeSlash, 28f, 28f, LobbyChrome.TextHint);
             var eyeLe = eyeIcon.GetComponent<LayoutElement>();
             if (eyeLe != null)
                 eyeLe.ignoreLayout = true;
@@ -1274,7 +1274,7 @@ namespace Yahtzee.UI
             }
 
             if (_passwordEyeIcon != null)
-                _passwordEyeIcon.sprite = LobbyChrome.LoadIcon(visible ? LobbyChrome.IconEyeSlash : LobbyChrome.IconEye);
+                _passwordEyeIcon.sprite = LobbyChrome.LoadIcon(visible ? LobbyChrome.IconEye : LobbyChrome.IconEyeSlash);
         }
 
         private void BuildWaitingPanel()

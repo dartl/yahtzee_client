@@ -42,8 +42,8 @@ namespace Yahtzee.UI
         public const string IconRefresh = "UI/Game/Icons/lobby_refresh";
         public const string IconPlus = "UI/Game/Icons/lobby_add";
         public const string IconPlusWhite = "UI/Game/Icons/lobby_add";
-        public const string IconEye = "UI/Game/Icons/lobby_eye";
-        public const string IconEyeSlash = "UI/Game/Icons/lobby_eye_slash";
+        public const string IconEye = "UI/Game/Icons/password_visible";
+        public const string IconEyeSlash = "UI/Game/Icons/password_invisible";
         public const string IconInfo = "UI/Game/Icons/lobby_info";
         public const string IconChevron = "UI/Game/Icons/lobby_chevron";
         public const string IconLockWhite = "UI/Game/Icons/lobby_lock_white";
@@ -650,11 +650,12 @@ namespace Yahtzee.UI
             float titleSizeFigma = 0f,
             float radiusFigma = 16f)
         {
-            // Primary vs Neutral prefab by selected; Face copy (title/subtitle) is code-driven.
+            // Always Neutral shell — selection tint is applied via PaintChip / ApplySelectedChip
+            // (Primary vs Neutral prefab shells fought UiButtonPressMotion rest-face cache).
             var button = CreateShadowButton(
                 parent,
                 name,
-                selected ? ShadowKind.Primary : ShadowKind.Neutral,
+                ShadowKind.Neutral,
                 heightFigma,
                 radiusFigma,
                 onClick);
@@ -667,6 +668,7 @@ namespace Yahtzee.UI
             le.minHeight = h;
             le.flexibleHeight = 0f;
             EnsureChipCopy(button.transform.Find("Face"), title, subtitle, selected, titleSizeFigma);
+            PaintChip(button, selected, !string.IsNullOrEmpty(subtitle));
             return button;
         }
 
@@ -827,29 +829,21 @@ namespace Yahtzee.UI
             bg.raycastTarget = true;
             ApplyRounded(root, 16f, 335, Mathf.RoundToInt(heightFigma));
 
-            var left = UiFactory.FigmaPx(leftPadFigma);
-            var right = UiFactory.FigmaPx(rightPadFigma);
+            var area = EnsureFieldTextArea(root.transform, leftPadFigma, rightPadFigma);
 
             var text = UiFactory.CreateFigmaLabel(
-                root.transform, "Text", string.Empty, 16f, FontWeight.Bold, TextDark, TextAlignmentOptions.MidlineLeft);
+                area, "Text", string.Empty, 16f, FontWeight.Bold, TextDark, TextAlignmentOptions.MidlineLeft);
             text.raycastTarget = false;
-            UiFactory.Stretch(text.rectTransform);
-            text.rectTransform.offsetMin = new Vector2(left, UiFactory.FigmaPx(6f));
-            text.rectTransform.offsetMax = new Vector2(-right, -UiFactory.FigmaPx(6f));
+            StretchFill(text.rectTransform);
 
             var hint = UiFactory.CreateFigmaLabel(
-                root.transform, "Placeholder", placeholder ?? string.Empty, 16f, FontWeight.Bold, TextPlaceholder,
+                area, "Placeholder", placeholder ?? string.Empty, 16f, FontWeight.Bold, TextPlaceholder,
                 TextAlignmentOptions.MidlineLeft);
             hint.raycastTarget = false;
-            UiFactory.Stretch(hint.rectTransform);
-            hint.rectTransform.offsetMin = new Vector2(left, UiFactory.FigmaPx(6f));
-            hint.rectTransform.offsetMax = new Vector2(-right, -UiFactory.FigmaPx(6f));
+            StretchFill(hint.rectTransform);
 
             var field = root.GetComponent<TMP_InputField>();
-            field.textViewport = root.GetComponent<RectTransform>();
-            field.textComponent = text;
-            field.placeholder = hint;
-            field.lineType = TMP_InputField.LineType.SingleLine;
+            ConfigureInputField(field, area.GetComponent<RectTransform>(), text, hint);
             return field;
         }
 
@@ -875,24 +869,120 @@ namespace Yahtzee.UI
                 bg.color = faceColor;
             ApplyRounded(root, 16f, 335, Mathf.RoundToInt(heightFigma));
 
-            var left = UiFactory.FigmaPx(leftPadFigma);
-            var right = UiFactory.FigmaPx(rightPadFigma);
-            var text = root.transform.Find("Text")?.GetComponent<TextMeshProUGUI>();
-            if (text != null)
-            {
-                UiFactory.Stretch(text.rectTransform);
-                text.rectTransform.offsetMin = new Vector2(left, UiFactory.FigmaPx(6f));
-                text.rectTransform.offsetMax = new Vector2(-right, -UiFactory.FigmaPx(6f));
-            }
+            // Prefab may have Text/Placeholder as direct children — move into a padded Text Area
+            // so the caret lines up with the placeholder (viewport !== root).
+            var text = root.transform.Find("Text Area/Text")?.GetComponent<TextMeshProUGUI>()
+                ?? root.transform.Find("Text")?.GetComponent<TextMeshProUGUI>();
+            var hint = root.transform.Find("Text Area/Placeholder")?.GetComponent<TextMeshProUGUI>()
+                ?? root.transform.Find("Placeholder")?.GetComponent<TextMeshProUGUI>();
+            var area = EnsureFieldTextArea(root.transform, leftPadFigma, rightPadFigma);
+            if (text != null && text.transform.parent != area)
+                text.transform.SetParent(area, false);
+            if (hint != null && hint.transform.parent != area)
+                hint.transform.SetParent(area, false);
 
-            var hint = root.transform.Find("Placeholder")?.GetComponent<TextMeshProUGUI>();
+            if (text != null)
+                StretchFill(text.rectTransform);
             if (hint != null)
             {
                 hint.text = placeholder ?? string.Empty;
-                UiFactory.Stretch(hint.rectTransform);
-                hint.rectTransform.offsetMin = new Vector2(left, UiFactory.FigmaPx(6f));
-                hint.rectTransform.offsetMax = new Vector2(-right, -UiFactory.FigmaPx(6f));
+                StretchFill(hint.rectTransform);
             }
+
+            var field = root.GetComponent<TMP_InputField>();
+            if (field != null)
+                ConfigureInputField(field, area.GetComponent<RectTransform>(), text, hint);
+        }
+
+        private static Transform EnsureFieldTextArea(Transform root, float leftPadFigma, float rightPadFigma)
+        {
+            var existing = root.Find("Text Area");
+            var areaGo = existing != null
+                ? existing.gameObject
+                : new GameObject("Text Area", typeof(RectTransform));
+            areaGo.layer = root.gameObject.layer;
+            if (existing == null)
+                areaGo.transform.SetParent(root, false);
+
+            // Keep DepthLedge (if any) behind the text area.
+            var depth = root.Find("DepthLedge");
+            if (depth != null)
+                areaGo.transform.SetSiblingIndex(Mathf.Min(root.childCount - 1, depth.GetSiblingIndex() + 1));
+
+            var rt = areaGo.GetComponent<RectTransform>();
+            UiFactory.Stretch(rt);
+            rt.offsetMin = new Vector2(UiFactory.FigmaPx(leftPadFigma), UiFactory.FigmaPx(6f));
+            rt.offsetMax = new Vector2(-UiFactory.FigmaPx(rightPadFigma), -UiFactory.FigmaPx(6f));
+            return areaGo.transform;
+        }
+
+        private static void StretchFill(RectTransform rt)
+        {
+            if (rt == null)
+                return;
+            UiFactory.Stretch(rt);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = Vector2.zero;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+
+        private static void ConfigureInputField(
+            TMP_InputField field,
+            RectTransform viewport,
+            TextMeshProUGUI text,
+            TextMeshProUGUI placeholder)
+        {
+            if (field == null)
+                return;
+            field.textViewport = viewport;
+            if (text != null)
+            {
+                field.textComponent = text;
+                text.margin = Vector4.zero;
+                text.enableWordWrapping = false;
+                text.overflowMode = TextOverflowModes.Overflow;
+                text.richText = false;
+            }
+
+            if (placeholder != null)
+            {
+                field.placeholder = placeholder;
+                placeholder.margin = Vector4.zero;
+                placeholder.enableWordWrapping = false;
+                placeholder.overflowMode = TextOverflowModes.Overflow;
+                placeholder.richText = false;
+            }
+
+            if (viewport != null && viewport.GetComponent<RectMask2D>() == null)
+                viewport.gameObject.AddComponent<RectMask2D>();
+
+            field.lineType = TMP_InputField.LineType.SingleLine;
+            // TMP scales caretWidth by font lineHeight — keep 1 so the bar stays thin.
+            field.caretWidth = 1;
+            field.customCaretColor = true;
+            field.caretColor = TextDark;
+            WireInputFieldFocusChrome(field, text, placeholder);
+        }
+
+        /// <summary>
+        /// TMP can shift the Text rect on focus while Placeholder stays put, so the caret
+        /// visually sits on top of the placeholder. Hide placeholder while focused and
+        /// reset text scroll offset so the caret stays at the padded start.
+        /// </summary>
+        private static void WireInputFieldFocusChrome(
+            TMP_InputField field,
+            TextMeshProUGUI text,
+            TextMeshProUGUI placeholder)
+        {
+            if (field == null)
+                return;
+
+            if (field.GetComponent<LobbyInputFocusChrome>() != null)
+                return;
+
+            var chrome = field.gameObject.AddComponent<LobbyInputFocusChrome>();
+            chrome.Bind(field, text, placeholder);
         }
 
         public static Toggle CreatePillToggle(Transform parent, string name, string caption, bool on)
@@ -1109,6 +1199,61 @@ namespace Yahtzee.UI
             var track = fill.transform.parent?.GetComponent<Image>();
             if (track != null)
                 track.color = fullDisabled ? BorderMuted : ProgressTrack;
+        }
+    }
+
+    /// <summary>
+    /// Hides placeholder while focused and resets TMP text scroll so caret stays at the start.
+    /// </summary>
+    [DisallowMultipleComponent]
+    internal sealed class LobbyInputFocusChrome : MonoBehaviour
+    {
+        private TMP_InputField _field;
+        private TextMeshProUGUI _text;
+        private TextMeshProUGUI _placeholder;
+        private Color _placeholderRestColor;
+
+        public void Bind(TMP_InputField field, TextMeshProUGUI text, TextMeshProUGUI placeholder)
+        {
+            _field = field;
+            _text = text;
+            _placeholder = placeholder;
+            _placeholderRestColor = placeholder != null ? placeholder.color : default;
+            if (_field == null)
+                return;
+            _field.onSelect.AddListener(OnSelect);
+            _field.onDeselect.AddListener(OnDeselect);
+        }
+
+        private void OnDestroy()
+        {
+            if (_field == null)
+                return;
+            _field.onSelect.RemoveListener(OnSelect);
+            _field.onDeselect.RemoveListener(OnDeselect);
+        }
+
+        private void OnSelect(string _)
+        {
+            if (_text != null)
+                _text.rectTransform.anchoredPosition = Vector2.zero;
+            SetPlaceholderVisible(false);
+        }
+
+        private void OnDeselect(string _)
+        {
+            if (_text != null)
+                _text.rectTransform.anchoredPosition = Vector2.zero;
+            SetPlaceholderVisible(_field == null || string.IsNullOrEmpty(_field.text));
+        }
+
+        private void SetPlaceholderVisible(bool visible)
+        {
+            if (_placeholder == null)
+                return;
+            var c = _placeholderRestColor;
+            c.a = visible ? _placeholderRestColor.a : 0f;
+            _placeholder.color = c;
         }
     }
 }

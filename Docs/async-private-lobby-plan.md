@@ -58,10 +58,14 @@
 - «Продолжить партию» из меню через mine-list + существующий restore
 - WS опционален; источник правды — REST + resume
 
-### 4. Пуши (отдельная фаза)
+### 4. Пуши
 
-- Регистрация device tokens
-- Push на `TurnChanged` / конец матча / ~12ч до дедлайна
+- `POST/DELETE /api/device/push-token` + таблица `device_push_tokens`
+- FCM HTTP v1 при `YAHTZEE_PUSH_ENABLED=true` + `FCM_PROJECT_ID` / `FCM_CREDENTIALS`
+- Job `SendAsyncTurnPush` на старте async и при смене хода
+- Клиент: `PushTokenBridge` / `PushNotificationBootstrap` уже в коде
+
+**Сделать вручную:** чеклист — [push-setup.md](push-setup.md) (Firebase SDK, конфиг-файлы, APNs, `.env` FCM, `queue:work`).
 
 ## Ключевые файлы
 

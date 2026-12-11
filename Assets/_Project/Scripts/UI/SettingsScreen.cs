@@ -17,6 +17,7 @@ namespace Yahtzee.UI
 
         private Toggle _sfxToggle;
         private Toggle _musicToggle;
+        private Toggle _turnPushToggle;
         private InputField _nickname;
         private Text _status;
         private Button _langRu;
@@ -90,6 +91,17 @@ namespace Yahtzee.UI
                 if (value)
                     GameAudio.PlayUiClick();
             });
+
+            _turnPushToggle = CreateToggleRow(
+                content,
+                GameText.Get("ui.settings.turn_notifications"),
+                PushSettings.TurnNotificationsEnabled,
+                row,
+                value =>
+                {
+                    PushSettings.TurnNotificationsEnabled = value;
+                    GameAudio.PlayUiClick();
+                });
 
             UiFactory.AddMenuCaption(content, GameText.Get("ui.settings.language"));
             var langRow = new GameObject("Language", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
@@ -191,6 +203,8 @@ namespace Yahtzee.UI
                 _sfxToggle.isOn = GameAudio.SfxEnabled;
             if (_musicToggle != null)
                 _musicToggle.isOn = GameAudio.MusicEnabled;
+            if (_turnPushToggle != null)
+                _turnPushToggle.isOn = PushSettings.TurnNotificationsEnabled;
             PaintLanguage();
 
             var nickname = GameText.Get("ui.common.guest");

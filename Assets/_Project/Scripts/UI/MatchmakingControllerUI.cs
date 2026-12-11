@@ -138,6 +138,7 @@ namespace Yahtzee.UI
             {
                 view.SetQueueMode(_queueMode);
                 view.SetState(MatchmakingSearchView.ViewState.Searching);
+                view.HideTip();
                 view.SetQueueCount(1);
                 WriteTimer();
                 WriteEstimate(null);
@@ -280,8 +281,23 @@ namespace Yahtzee.UI
 
             WriteEstimate(response);
             WriteQueueCount(response);
+            WriteTip(response);
             if (response.Status == "matched" && response.Match != null)
                 _ = EnterMatch(response.Match.Id);
+        }
+
+        private void WriteTip(MatchmakingResponse response)
+        {
+            var view = EnsureSearchView();
+            if (view == null)
+                return;
+
+            var enabled = response != null && response.TipEnabled == true;
+            var message = response != null ? response.TipMessage : null;
+            if (enabled && !string.IsNullOrWhiteSpace(message))
+                view.SetTip(message);
+            else
+                view.HideTip();
         }
 
         private async Task EnterMatch(int matchId)

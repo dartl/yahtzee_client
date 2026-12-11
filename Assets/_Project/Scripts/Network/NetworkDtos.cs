@@ -56,6 +56,9 @@ namespace Yahtzee.Network
         public string Message { get; set; }
         public int? QueueCount { get; set; }
         public int? MmrWindow { get; set; }
+        public bool? TipEnabled { get; set; }
+        public string TipMessage { get; set; }
+        public string TipLocale { get; set; }
         public MatchState Match { get; set; }
     }
 
@@ -97,6 +100,7 @@ namespace Yahtzee.Network
         public int Id { get; set; }
         public string Status { get; set; }
         public string Type { get; set; }
+        public string PlayMode { get; set; }
         public int MaxPlayers { get; set; }
         public int PlayerCount { get; set; }
         public bool HasPassword { get; set; }
@@ -107,7 +111,24 @@ namespace Yahtzee.Network
         public string ReconnectDeadlineAt { get; set; }
         public bool AbandonChoiceOpen { get; set; }
         public int TurnDurationSeconds { get; set; }
+        public int? TurnGraceDays { get; set; }
         public MatchSeat[] Players { get; set; }
+
+        [JsonIgnore]
+        public bool IsAsync =>
+            string.Equals(PlayMode, "async", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public sealed class MyMatchItemDto
+    {
+        public MatchState Match { get; set; }
+        public bool IsMyTurn { get; set; }
+        public string TurnDeadlineAt { get; set; }
+    }
+
+    public sealed class MyMatchesResponseDto
+    {
+        public MyMatchItemDto[] Matches { get; set; }
     }
 
     public sealed class MatchSeat
@@ -317,6 +338,13 @@ namespace Yahtzee.Network
         public int CurrentPlayersCount { get; set; }
         public int MaxPlayers { get; set; }
         public bool HasPassword { get; set; }
+        public string PlayMode { get; set; }
+        public int? TurnGraceDays { get; set; }
+        public int? TurnDurationSeconds { get; set; }
+
+        [JsonIgnore]
+        public bool IsAsync =>
+            string.Equals(PlayMode, "async", StringComparison.OrdinalIgnoreCase);
     }
 
     public sealed class LobbyListResponseDto

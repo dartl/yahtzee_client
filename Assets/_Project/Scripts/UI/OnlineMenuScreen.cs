@@ -150,6 +150,18 @@ namespace Yahtzee.UI
                 DescTracking = 0.0273f
             }), OpenLobby);
 
+            Wire(ModeHubFactory.AddSecondaryCard(stack, new ModeHubFactory.ModeCardSpec
+            {
+                Title = GameText.Get("ui.lobby.my_games"),
+                Description = GameText.Get("ui.lobby.mode_async"),
+                IconKey = ModeHubIcons.Lobby,
+                IconBadgeBg = ModeHubFactory.IconBlue,
+                IconWidth = ModeHubIcons.SecondaryIconBox,
+                IconHeight = ModeHubIcons.SecondaryIconBox,
+                TitleTracking = 0.04f,
+                DescTracking = 0.02f
+            }), OpenMyGames);
+
             Wire(ModeHubFactory.AddLeadersRow(shell.Content, null), OpenLeaders);
             Wire(shell.TutorialButton, OpenTutorial);
             Wire(shell.BackButton, ReturnToMenu);
@@ -213,6 +225,12 @@ namespace Yahtzee.UI
         {
             if (UIManager.Instance != null)
                 UIManager.Instance.SwitchToScreen(ScreenType.LobbyList);
+        }
+
+        private static void OpenMyGames()
+        {
+            if (UIManager.Instance != null)
+                UIManager.Instance.SwitchToScreen(ScreenType.MyGames);
         }
 
         private static void OpenLeaders()

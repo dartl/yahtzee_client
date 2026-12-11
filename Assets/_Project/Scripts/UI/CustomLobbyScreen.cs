@@ -15,15 +15,24 @@ namespace Yahtzee.UI
 
         private static Color SelectedColor => UIThemeConfig.ButtonAccent;
         private static readonly int[] TurnChoices = { 30, 60, 90, 120 };
+        private static readonly int[] GraceDayChoices = { 1, 2, 3 };
 
         private int _players = 2;
         private int _turnSeconds = 60;
+        private int _graceDays = 2;
+        private bool _asyncMode;
         private Text _status;
         private Button _createButton;
         private InputField _roomNameInput;
         private InputField _passwordInput;
         private Button[] _playerButtons;
+        private Button[] _modeButtons;
         private Button[] _timeButtons;
+        private Button[] _graceButtons;
+        private GameObject _timeRow;
+        private GameObject _graceRow;
+        private Text _timeCaption;
+        private Text _graceCaption;
         private bool _busy;
         private bool _built;
         private bool _layoutLandscape = true;
@@ -97,13 +106,13 @@ namespace Yahtzee.UI
                 MatchState match;
                 try
                 {
-                    match = await NetworkManager.Instance.CreateLobby(_players, _turnSeconds, password, roomName);
+                    match = await CreateLobbyRequest(password, roomName);
                 }
                 catch (NetworkException first) when (first.ErrorCode == ApiErrorCode.AlreadyInLobby)
                 {
                     // Stale lobby seat from a previous room — leave and retry once.
                     await TryLeaveStaleLobby();
-                    match = await NetworkManager.Instance.CreateLobby(_players, _turnSeconds, password, roomName);
+                    match = await CreateLobbyRequest(password, roomName);
                 }
 
                 if (this == null || UIManager.Instance == null)
@@ -173,10 +182,36 @@ namespace Yahtzee.UI
                 UIManager.Instance.SwitchToScreen(ScreenType.LobbyList);
         }
 
+        private System.Threading.Tasks.Task<MatchState> CreateLobbyRequest(string password, string roomName)
+        {
+            return NetworkManager.Instance.CreateLobby(
+                _players,
+                _turnSeconds,
+                password,
+                roomName,
+                _asyncMode ? "async" : "realtime",
+                _asyncMode ? _graceDays : null);
+        }
+
         private void SelectPlayers(int count)
         {
             _players = count;
             Paint(_playerButtons, count.ToString(CultureInfo.InvariantCulture));
+            RefreshStatus();
+        }
+
+        private void SelectMode(bool asyncMode)
+        {
+            _asyncMode = asyncMode;
+            Paint(_modeButtons, asyncMode ? "async" : "realtime");
+            if (_timeRow != null)
+                _timeRow.SetActive(!asyncMode);
+            if (_timeCaption != null)
+                _timeCaption.gameObject.SetActive(!asyncMode);
+            if (_graceRow != null)
+                _graceRow.SetActive(asyncMode);
+            if (_graceCaption != null)
+                _graceCaption.gameObject.SetActive(asyncMode);
             RefreshStatus();
         }
 
@@ -187,8 +222,25 @@ namespace Yahtzee.UI
             RefreshStatus();
         }
 
+        private void SelectGraceDays(int days)
+        {
+            _graceDays = days;
+            Paint(_graceButtons, days.ToString(CultureInfo.InvariantCulture));
+            RefreshStatus();
+        }
+
         private void RefreshStatus()
         {
+            if (_asyncMode)
+            {
+                ScreenFeedback.SetInfo(
+                    _status,
+                    "ui.lobby.hint_async",
+                    _players.ToString(CultureInfo.InvariantCulture),
+                    _graceDays.ToString(CultureInfo.InvariantCulture));
+                return;
+            }
+
             ScreenFeedback.SetInfo(
                 _status,
                 "ui.lobby.hint_players",
@@ -230,13 +282,36 @@ namespace Yahtzee.UI
                 value => SelectPlayers(int.Parse(value, CultureInfo.InvariantCulture)));
             Paint(_playerButtons, "2");
 
-            AddCaption(content, GameText.Get("ui.lobby.turn_seconds"));
+            AddCaption(content, GameText.Get("ui.lobby.play_mode"));
+            _modeButtons = PlaceNamedChoiceRow(
+                content,
+                new[]
+                {
+                    ("realtime", GameText.Get("ui.lobby.mode_realtime")),
+                    ("async", GameText.Get("ui.lobby.mode_async")),
+                },
+                row,
+                value => SelectMode(value == "async"));
+            Paint(_modeButtons, "realtime");
+
+            _timeCaption = AddCaption(content, GameText.Get("ui.lobby.turn_seconds"));
             var captions = new string[TurnChoices.Length];
             for (var index = 0; index < TurnChoices.Length; index++)
                 captions[index] = TurnChoices[index].ToString(CultureInfo.InvariantCulture);
             _timeButtons = PlaceChoiceRow(content, captions, row,
-                value => SelectTurn(int.Parse(value, CultureInfo.InvariantCulture)));
+                value => SelectTurn(int.Parse(value, CultureInfo.InvariantCulture)),
+                out _timeRow);
             Paint(_timeButtons, "60");
+
+            _graceCaption = AddCaption(content, GameText.Get("ui.lobby.turn_days"));
+            var dayCaptions = new string[GraceDayChoices.Length];
+            for (var index = 0; index < GraceDayChoices.Length; index++)
+                dayCaptions[index] = GraceDayChoices[index].ToString(CultureInfo.InvariantCulture);
+            _graceButtons = PlaceChoiceRow(content, dayCaptions, row,
+                value => SelectGraceDays(int.Parse(value, CultureInfo.InvariantCulture)),
+                out _graceRow);
+            Paint(_graceButtons, "2");
+            SelectMode(false);
 
             AddCaption(content, GameText.Get("ui.lobby.password_caption"));
             _passwordInput = AddLineField(content, "RoomPassword", GameText.Get("ui.common.optional"), InputField.ContentType.Password);
@@ -257,17 +332,54 @@ namespace Yahtzee.UI
             UiFactory.FinalizeMenuForm(scroll);
         }
 
-        private static void AddCaption(Transform parent, string text)
+        private static Text AddCaption(Transform parent, string text)
         {
-            UiFactory.AddMenuCaption(parent, text);
+            return UiFactory.AddMenuCaption(parent, text);
         }
 
-        private static Button[] PlaceChoiceRow(Transform parent, string[] captions, float height, Action<string> select)
+        private static Button[] PlaceChoiceRow(
+            Transform parent,
+            string[] captions,
+            float height,
+            Action<string> select)
+        {
+            return PlaceChoiceRow(parent, captions, height, select, out _);
+        }
+
+        private static Button[] PlaceChoiceRow(
+            Transform parent,
+            string[] captions,
+            float height,
+            Action<string> select,
+            out GameObject rowRoot)
+        {
+            var named = new (string key, string label)[captions.Length];
+            for (var index = 0; index < captions.Length; index++)
+                named[index] = (captions[index], captions[index]);
+            return PlaceNamedChoiceRow(parent, named, height, select, out rowRoot);
+        }
+
+        private static Button[] PlaceNamedChoiceRow(
+            Transform parent,
+            (string key, string label)[] choices,
+            float height,
+            Action<string> select)
+        {
+            return PlaceNamedChoiceRow(parent, choices, height, select, out _);
+        }
+
+        private static Button[] PlaceNamedChoiceRow(
+            Transform parent,
+            (string key, string label)[] choices,
+            float height,
+            Action<string> select,
+            out GameObject rowRoot)
         {
             var row = new GameObject("Choices", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.layer = parent.gameObject.layer;
             row.transform.SetParent(parent, false);
             UiFactory.SizeMenuAction(row.GetComponent<RectTransform>(), height);
+            rowRoot = row;
 
             var layout = row.GetComponent<HorizontalLayoutGroup>();
             layout.spacing = 10f;
@@ -278,14 +390,14 @@ namespace Yahtzee.UI
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = true;
 
-            var buttons = new Button[captions.Length];
-            for (var index = 0; index < captions.Length; index++)
+            var buttons = new Button[choices.Length];
+            for (var index = 0; index < choices.Length; index++)
             {
-                var caption = captions[index];
-                var button = UiFactory.CreateButton(row.transform, caption);
-                button.name = caption;
+                var choice = choices[index];
+                var button = UiFactory.CreateButton(row.transform, choice.label);
+                button.name = choice.key;
                 UiFactory.StyleGlass(button);
-                var chosen = caption;
+                var chosen = choice.key;
                 button.onClick.AddListener(() => select(chosen));
                 buttons[index] = button;
             }

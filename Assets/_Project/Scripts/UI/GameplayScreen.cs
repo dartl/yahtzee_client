@@ -156,6 +156,8 @@ namespace Yahtzee.UI
         private int _graceGeneration;
         private bool _waitingDisconnect;
         private string _matchType;
+        private bool _isAsync;
+        private string _asyncDeadlineText;
         private static AudioClip _turnChime;
 
         private enum TableMode
@@ -1165,8 +1167,9 @@ namespace Yahtzee.UI
         }
 
         /// <summary>
-        /// Page paper around the 3D tray: solid behind the header, transparent under Home/Roll,
-        /// and side gutters that fade toward the tray so the scorecard shadow stays crisp.
+        /// Page paper around the 3D tray: opaque scorecard/gap only — never a cream slab
+        /// behind player badges (chips float over the table). Transparent under Home/Roll,
+        /// side gutters fade toward the tray so the scorecard shadow stays crisp.
         /// </summary>
         private void SyncGameplayPageFills()
         {
@@ -1177,6 +1180,9 @@ namespace Yahtzee.UI
             var root = transform as RectTransform;
             if (root == null)
                 return;
+
+            // Belt-and-suspenders: header Image must stay fully clear every layout pass.
+            EnsureHeaderTrayTransparent();
 
             var rect = root.rect;
             ConfigurePageFillImage(_pageFillTop, solid: true, PageFadeSprite());
@@ -1215,12 +1221,13 @@ namespace Yahtzee.UI
             }
 
             TryGetSheetLocalY(root, out var sheetBottom, out var sheetTop);
-            var topSolidMin = Mathf.Max(holeMaxY, sheetTop);
-            // Guard against a collapsed hole during editor window drag (would make PageFillTop huge).
-            var maxTopBand = Mathf.Max(UiFactory.PilotPx(120f), rect.height * 0.28f);
-            if (rect.yMax - topSolidMin > maxTopBand)
-                topSolidMin = rect.yMax - maxTopBand;
-            PlacePageFillBand(_pageFillTop, rect.xMin, topSolidMin, rect.xMax, rect.yMax);
+            // CRITICAL: do NOT fill [sheetTop → screenTop]. That cream band sits behind the
+            // player chips and keeps coming back whenever layout re-syncs. Only bridge the
+            // thin Header→Scorecard gap (if any); badges stay over the table/camera.
+            if (TryGetHeaderBottomLocal(root, out var headerBottom) && headerBottom > sheetTop + 0.5f)
+                PlacePageFillBand(_pageFillTop, rect.xMin, sheetTop, rect.xMax, headerBottom);
+            else
+                PlacePageFillBand(_pageFillTop, 0f, 0f, 0f, 0f);
 
             // Short fade under the scorecard — only a tip into the tray, not a tall wash.
             var fadeTop = Mathf.Max(sheetBottom, holeMaxY);
@@ -1363,20 +1370,41 @@ namespace Yahtzee.UI
             return maxX - minX > 8f && maxY - minY > 8f;
         }
 
-        private void ClampHoleBelowHeaderGap(RectTransform root, ref float maxY)
+        private void EnsureHeaderTrayTransparent()
         {
-            if (root == null || _scoreStripRect == null)
+            if (_scoreStripTray == null && _scoreStripRect != null)
+                _scoreStripTray = _scoreStripRect.GetComponent<Image>();
+            if (_scoreStripTray == null)
                 return;
+
+            _scoreStripTray.color = new Color(1f, 1f, 1f, 0f);
+            _scoreStripTray.raycastTarget = false;
+            UiFactory.ClearChromeEffects(_scoreStripTray.gameObject);
+        }
+
+        private bool TryGetHeaderBottomLocal(RectTransform root, out float headerBottom)
+        {
+            headerBottom = 0f;
+            if (root == null || _scoreStripRect == null)
+                return false;
 
             var corners = new Vector3[4];
             _scoreStripRect.GetWorldCorners(corners);
-            var headerBottom = float.PositiveInfinity;
+            headerBottom = float.PositiveInfinity;
             for (var i = 0; i < 4; i++)
             {
                 var local = root.InverseTransformPoint(corners[i]);
                 if (local.y < headerBottom)
                     headerBottom = local.y;
             }
+
+            return !float.IsInfinity(headerBottom);
+        }
+
+        private void ClampHoleBelowHeaderGap(RectTransform root, ref float maxY)
+        {
+            if (!TryGetHeaderBottomLocal(root, out var headerBottom))
+                return;
 
             // Keep the 8px Figma gap on solid paper; hole may run under the scorecard itself.
             var ceiling = headerBottom - UiFactory.PilotPx(4f);
@@ -1950,11 +1978,10 @@ namespace Yahtzee.UI
                 _scoreStripTray = _scoreStripRect.GetComponent<Image>();
             if (_scoreStripTray != null)
             {
-                // Chips float on the white screen fill — no tray panel.
+                // Chips float over the table — never a cream/white tray behind badges.
                 _scoreStripTray.sprite = UiFactory.SolidSprite;
                 _scoreStripTray.type = Image.Type.Simple;
-                _scoreStripTray.color = new Color(1f, 1f, 1f, 0f);
-                UiFactory.ClearChromeEffects(_scoreStripTray.gameObject);
+                EnsureHeaderTrayTransparent();
             }
         }
 
@@ -2864,7 +2891,7 @@ namespace Yahtzee.UI
 
         private void EnsureLocalTurnClockFallback()
         {
-            if (_clockShown >= 0 || !_online || _localClockFallbackArmed)
+            if (_isAsync || _clockShown >= 0 || !_online || _localClockFallbackArmed)
                 return;
 
             _localClockFallbackArmed = true;
@@ -2894,17 +2921,26 @@ namespace Yahtzee.UI
 
         private string WithTurnClock(string name, bool active)
         {
-            if (!active || _clockShown < 0)
+            if (!active)
                 return name;
 
             var nick = string.IsNullOrWhiteSpace(name) ? GameText.Get("ui.gameplay.player_default") : name.Trim();
-            var clock = _clockShown.ToString(CultureInfo.InvariantCulture);
-            // Keep seconds visible on narrow strip cards — shorten nick, never the timer.
             const int maxNick = 12;
             if (nick.Length > maxNick)
                 nick = nick.Substring(0, maxNick - 1) + "…";
 
-            return nick + " " + clock;
+            if (_isAsync)
+            {
+                if (string.IsNullOrEmpty(_asyncDeadlineText))
+                    return nick;
+                return nick + " " + _asyncDeadlineText;
+            }
+
+            if (_clockShown < 0)
+                return name;
+
+            // Keep seconds visible on narrow strip cards — shorten nick, never the timer.
+            return nick + " " + _clockShown.ToString(CultureInfo.InvariantCulture);
         }
 
         private void BindRows()
@@ -5130,6 +5166,7 @@ namespace Yahtzee.UI
         {
             _currentTurnUserId = match != null ? match.CurrentPlayerId : null;
             _matchType = match != null ? match.Type : null;
+            _isAsync = match != null && match.IsAsync;
             if (match == null || match.Players == null)
             {
                 _trackedCount = 0;
@@ -6307,6 +6344,34 @@ namespace Yahtzee.UI
             _clockGeneration++;
             _expireSent = false;
             _turnWarningSent = false;
+            _asyncDeadlineText = null;
+
+            if (_isAsync)
+            {
+                _expireSent = true;
+                _localClockFallbackArmed = true;
+                WriteClock(-1);
+                if (!string.IsNullOrEmpty(expiresAt)
+                    && DateTimeOffset.TryParse(
+                        expiresAt,
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind,
+                        out var asyncExpires))
+                {
+                    var left = asyncExpires.UtcDateTime - DateTime.UtcNow;
+                    if (left.TotalDays >= 1d)
+                        _asyncDeadlineText = Math.Ceiling(left.TotalDays).ToString(CultureInfo.InvariantCulture) + "д";
+                    else if (left.TotalHours >= 1d)
+                        _asyncDeadlineText = Math.Ceiling(left.TotalHours).ToString(CultureInfo.InvariantCulture) + "ч";
+                    else if (left.TotalSeconds > 0d)
+                        _asyncDeadlineText = Math.Ceiling(left.TotalMinutes).ToString(CultureInfo.InvariantCulture) + "м";
+                }
+
+                if (isActiveAndEnabled)
+                    RefreshScoreboard();
+                return;
+            }
+
             if (string.IsNullOrEmpty(expiresAt))
             {
                 _localClockFallbackArmed = false;
@@ -6397,6 +6462,10 @@ namespace Yahtzee.UI
         private void HandleOpponentDisconnected(OpponentDisconnectedEvent notice)
         {
             if (!ListensToOnlineMatch() || notice == null)
+                return;
+
+            // Async matches ignore disconnect / reconnect banners.
+            if (_isAsync)
                 return;
 
             var me = LocalUserId();

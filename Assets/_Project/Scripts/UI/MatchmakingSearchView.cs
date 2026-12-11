@@ -146,6 +146,28 @@ namespace Yahtzee.UI
                 queueBadgeText.text = GameText.Format("ui.matchmaking.queue_now_many", count.ToString());
         }
 
+        public void SetTip(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                HideTip();
+                return;
+            }
+
+            _serverTip = message.Trim();
+            _tipVisible = true;
+            RefreshTip();
+        }
+
+        public void HideTip()
+        {
+            _serverTip = null;
+            _tipVisible = false;
+            if (tipCard != null)
+                tipCard.SetActive(false);
+            _tipFitted = false;
+        }
+
         public void RefreshLocalizedCopy()
         {
             if (_state == ViewState.Searching)
@@ -190,15 +212,25 @@ namespace Yahtzee.UI
 
         private void RefreshTip()
         {
+            if (!_tipVisible || string.IsNullOrEmpty(_serverTip))
+            {
+                if (tipCard != null)
+                    tipCard.SetActive(false);
+                return;
+            }
+
+            if (tipCard != null)
+                tipCard.SetActive(true);
             if (tipText != null)
-                tipText.text = GameText.Get("ui.matchmaking.tip_fish");
+                tipText.text = _serverTip;
+
             // Defer measure to LateUpdate — width is often 0 during Bind/Ensure.
             _tipFitted = false;
         }
 
         private void LateUpdate()
         {
-            if (tipCard == null || !tipCard.activeInHierarchy || tipText == null)
+            if (!_tipVisible || tipCard == null || !tipCard.activeInHierarchy || tipText == null)
                 return;
             if (_tipFitted)
                 return;
@@ -210,6 +242,8 @@ namespace Yahtzee.UI
         }
 
         private bool _tipFitted;
+        private bool _tipVisible;
+        private string _serverTip;
 
         private void StyleContinueCaption()
         {

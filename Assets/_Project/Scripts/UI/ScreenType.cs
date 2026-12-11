@@ -7,6 +7,7 @@ namespace Yahtzee.UI
         Matchmaking,
         CustomLobby,
         LobbyList,
+        MyGames,
         LocalNetwork,
         Gameplay,
         BannedOverlay,

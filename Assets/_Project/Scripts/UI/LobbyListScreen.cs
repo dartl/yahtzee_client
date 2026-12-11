@@ -989,9 +989,15 @@ namespace Yahtzee.UI
         {
             _join = join;
             if (roomNameLabel != null)
-                roomNameLabel.text = room != null && !string.IsNullOrWhiteSpace(room.RoomName)
+            {
+                var title = room != null && !string.IsNullOrWhiteSpace(room.RoomName)
                     ? room.RoomName
                     : GameText.Get("ui.lobby.room_default");
+                if (room != null && room.IsAsync)
+                    title = title + " · " + GameText.Get("ui.lobby.async_badge");
+                roomNameLabel.text = title;
+            }
+
             if (occupancyLabel != null)
             {
                 var current = room != null ? room.CurrentPlayersCount : 0;

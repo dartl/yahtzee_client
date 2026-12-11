@@ -49,6 +49,7 @@ namespace Yahtzee.UI
             EnsureLocalNetworkScreen();
             EnsureLobbyListScreen();
             EnsureCustomLobbyScreen();
+            EnsureMyGamesScreen();
             EnsureLeaderboardScreen();
             EnsureOnlineMenuScreen();
             EnsureOfflineMenuScreen();
@@ -313,6 +314,20 @@ namespace Yahtzee.UI
             screens.Add(CreateRuntimeScreen<CustomLobbyScreen>("Screen_CustomLobby"));
         }
 
+        private void EnsureMyGamesScreen()
+        {
+            if (screens == null)
+                screens = new List<UIScreen>();
+
+            for (var index = 0; index < screens.Count; index++)
+            {
+                if (screens[index] is MyGamesScreen)
+                    return;
+            }
+
+            screens.Add(CreateRuntimeScreen<MyGamesScreen>("Screen_MyGames"));
+        }
+
         private void EnsureLocalNetworkScreen()
         {
             if (screens == null)
@@ -465,6 +480,7 @@ namespace Yahtzee.UI
             GetScreen<LeaderboardScreen>()?.Prewarm();
             yield return null;
             GetScreen<CustomLobbyScreen>()?.Prewarm();
+            GetScreen<MyGamesScreen>()?.Prewarm();
         }
 
         private void OnDestroy()

@@ -58,6 +58,7 @@ namespace Yahtzee.Network
         private bool _connectionLost;
         private Task _socketPump;
         private int? _activeMatchId;
+        private bool _activeMatchIsAsync;
         private bool _searchingQueue;
         private string _expectedChannel = string.Empty;
         private TaskCompletionSource<string> _socketIdTcs;
@@ -75,6 +76,9 @@ namespace Yahtzee.Network
         private void SetActiveMatchId(int? matchId, bool persist = true)
         {
             _activeMatchId = matchId;
+            if (!matchId.HasValue)
+                _activeMatchIsAsync = false;
+
             if (!persist)
                 return;
 
@@ -84,6 +88,19 @@ namespace Yahtzee.Network
             else
                 PlayerPrefs.DeleteKey(key);
             PlayerPrefs.Save();
+        }
+
+        /// <summary>Pin an async/resume match without treating app exit as disconnect.</summary>
+        public void PinActiveMatch(MatchState match, GameStateResponse state = null)
+        {
+            if (match == null || match.Id <= 0)
+                return;
+
+            SetActiveMatchId(match.Id);
+            _activeMatchIsAsync = match.IsAsync;
+            LastLobby = match;
+            if (state != null)
+                ResumeState = state;
         }
 
         /// <summary>
@@ -200,6 +217,10 @@ namespace Yahtzee.Network
             LeaveQueueOnExit();
 
             if (!_activeMatchId.HasValue || CurrentUser == null || string.IsNullOrEmpty(_token))
+                return;
+
+            // Async correspondence: closing the app is not a disconnect.
+            if (_activeMatchIsAsync)
                 return;
 
             var matchId = _activeMatchId.Value;
@@ -743,7 +764,8 @@ namespace Yahtzee.Network
 
             _connectionLost = true;
             // Tell the server immediately so the opponent gets OpponentDisconnected / reconnect timer.
-            if (_activeMatchId.HasValue && CurrentUser != null && !string.IsNullOrEmpty(_token))
+            // Async correspondence: do not report disconnect on link loss.
+            if (!_activeMatchIsAsync && _activeMatchId.HasValue && CurrentUser != null && !string.IsNullOrEmpty(_token))
                 _ = NotifyServerDisconnected();
             OnConnectionLost?.Invoke();
         }
@@ -752,7 +774,7 @@ namespace Yahtzee.Network
         {
             try
             {
-                if (!_activeMatchId.HasValue || CurrentUser == null)
+                if (_activeMatchIsAsync || !_activeMatchId.HasValue || CurrentUser == null)
                     return;
 
                 var path = YahtzeeConfig.Current.MatchPath(
@@ -797,10 +819,15 @@ namespace Yahtzee.Network
 
         private async Task<MatchmakingResponse> JoinQueue(string path)
         {
+            var joinBody = JsonConvert.SerializeObject(new
+            {
+                locale = GameLocale.Current,
+            }, NetworkJson.Settings);
+
             var response = await SendAsync(
                 UnityWebRequest.kHttpVerbPOST,
                 path,
-                "{}",
+                joinBody,
                 "application/json",
                 true);
             ThrowIfBanned(response);
@@ -900,13 +927,29 @@ namespace Yahtzee.Network
             return parsed;
         }
 
-        public async Task<MatchState> CreateLobby(int maxPlayers, int turnDurationSeconds, string password = null, string roomName = null)
+        public async Task<MatchState> CreateLobby(
+            int maxPlayers,
+            int turnDurationSeconds,
+            string password = null,
+            string roomName = null,
+            string playMode = "realtime",
+            int? turnGraceDays = null)
         {
             var body = new JObject
             {
                 ["maxPlayers"] = maxPlayers,
-                ["turnDurationSeconds"] = turnDurationSeconds
+                ["playMode"] = string.IsNullOrWhiteSpace(playMode) ? "realtime" : playMode.Trim(),
             };
+
+            if (string.Equals(playMode, "async", StringComparison.OrdinalIgnoreCase))
+            {
+                body["turnGraceDays"] = turnGraceDays ?? 2;
+            }
+            else
+            {
+                body["turnDurationSeconds"] = turnDurationSeconds;
+            }
+
             if (!string.IsNullOrWhiteSpace(roomName))
                 body["roomName"] = roomName.Trim();
             if (!string.IsNullOrWhiteSpace(password))
@@ -952,6 +995,22 @@ namespace Yahtzee.Network
                 parsed = new LobbyListResponseDto();
             if (parsed.Lobbies == null)
                 parsed.Lobbies = Array.Empty<LobbyRoomDto>();
+
+            return parsed;
+        }
+
+        public async Task<MyMatchesResponseDto> GetMyMatches()
+        {
+            var response = await SendAsync(UnityWebRequest.kHttpVerbGET, "/api/matches/mine", null, null, true);
+            ThrowIfBanned(response);
+            if (!response.IsSuccess)
+                throw NetworkException.From(response.StatusCode, response.Body);
+
+            var parsed = JsonConvert.DeserializeObject<MyMatchesResponseDto>(response.Body, NetworkJson.Settings);
+            if (parsed == null)
+                parsed = new MyMatchesResponseDto();
+            if (parsed.Matches == null)
+                parsed.Matches = Array.Empty<MyMatchItemDto>();
 
             return parsed;
         }
@@ -1032,6 +1091,7 @@ namespace Yahtzee.Network
                 throw new NetworkException(response.StatusCode, "INVALID_RESPONSE", "Сервер не начал матч.");
 
             SetActiveMatchId(state.Match.Id);
+            _activeMatchIsAsync = state.Match.IsAsync;
             ResumeState = state;
             LastLobby = state.Match;
             return state;

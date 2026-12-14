@@ -53,6 +53,13 @@ namespace Yahtzee.Core
                 new[] { 2, 2, 5, 6, 3 },
                 new[] { 2, 2, 2, 4, 1 }),
             new TutorialStep(
+                "ui.categories.four_of_a_kind",
+                "ui.tutorial.step_4oak_hint",
+                "ui.tutorial.step_4oak_hold",
+                YahtzeeCategory.FourOfAKind,
+                new[] { 4, 4, 4, 2, 6 },
+                new[] { 4, 4, 4, 4, 5 }),
+            new TutorialStep(
                 "ui.categories.full_house",
                 "ui.tutorial.step_fh_hint",
                 "ui.tutorial.step_fh_hold",
@@ -60,12 +67,12 @@ namespace Yahtzee.Core
                 new[] { 3, 3, 5, 2, 6 },
                 new[] { 3, 3, 3, 5, 5 }),
             new TutorialStep(
-                "ui.categories.chance",
-                "ui.tutorial.step_chance_hint",
-                "ui.tutorial.step_chance_hold",
-                YahtzeeCategory.Chance,
-                new[] { 6, 5, 2, 1, 3 },
-                new[] { 6, 5, 6, 4, 3 }),
+                "ui.categories.small_straight",
+                "ui.tutorial.step_ss_hint",
+                "ui.tutorial.step_ss_hold",
+                YahtzeeCategory.SmallStraight,
+                new[] { 1, 2, 3, 6, 5 },
+                new[] { 1, 2, 3, 4, 6 }),
             new TutorialStep(
                 "ui.categories.large_straight",
                 "ui.tutorial.step_ls_hint",
@@ -73,6 +80,13 @@ namespace Yahtzee.Core
                 YahtzeeCategory.LargeStraight,
                 new[] { 1, 2, 3, 4, 6 },
                 new[] { 1, 2, 3, 4, 5 }),
+            new TutorialStep(
+                "ui.categories.chance",
+                "ui.tutorial.step_chance_hint",
+                "ui.tutorial.step_chance_hold",
+                YahtzeeCategory.Chance,
+                new[] { 6, 5, 2, 1, 3 },
+                new[] { 6, 5, 6, 4, 3 }),
             new TutorialStep(
                 "ui.categories.yahtzee",
                 "ui.tutorial.step_yahtzee_hint",

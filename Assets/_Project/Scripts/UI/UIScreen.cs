@@ -1,10 +1,26 @@
+using System;
 using UnityEngine;
+using Yahtzee.Localization;
 
 namespace Yahtzee.UI
 {
     public abstract class UIScreen : MonoBehaviour
     {
         public abstract ScreenType Type { get; }
+
+        private string _builtLocale;
+
+        /// <summary>
+        /// True when this screen's cached labels were built for a different language.
+        /// Hidden screens miss <see cref="GameLocale.OnChanged"/> because they unsubscribe in OnDisable.
+        /// </summary>
+        protected bool NeedsLocaleRefresh =>
+            !string.Equals(_builtLocale, GameLocale.Current, StringComparison.Ordinal);
+
+        protected void MarkBuiltLocale()
+        {
+            _builtLocale = GameLocale.Current;
+        }
 
         public virtual void Show()
         {

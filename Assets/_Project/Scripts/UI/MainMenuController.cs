@@ -599,10 +599,9 @@ namespace Yahtzee.UI
         {
             if (_menu == null)
                 _menu = GetComponent<MainMenuScreen>();
-            if (_menu == null || UIManager.Instance == null)
+            if (_menu == null)
                 return;
 
-            // Reuse menu gate (auth + shop flag) via public shop entry.
             _menu.OpenShopFromProfile();
         }
 

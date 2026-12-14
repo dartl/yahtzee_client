@@ -35,6 +35,9 @@ MonoBehaviour:
   lobbyPillToggle: {fileID: 3389894540474452813, guid: 9cd8ac43f378ca441b17d3e8b81e9056, type: 3}
   lobbyRoomRow: {fileID: 6505910967154551924, guid: 2a67f73d87269844a8a6bef03d22b8be, type: 3}
   lobbyPasswordCard: {fileID: 3376897354140993870, guid: 2a016b7f112d91743b026c21fbc4d1e5, type: 3}
+  leaderboardEntryRow: {fileID: 9003034796869265045, guid: a8ffb3a276a9c764494e5eee7a878375, type: 3}
+  leaderboardSelfCard: {fileID: 8446828055813473512, guid: 0fa45b0b48ecac540afcd923e1435528, type: 3}
+  settingsVolumeSlider: {fileID: 2036918383867058095, guid: c3cdca936a91f604d9b3278c58b41640, type: 3}
   scoreCell: {fileID: 5683914991889702684, guid: a002e0395ccb7144f82a17b3ed103a94, type: 3}
   playerChip: {fileID: 6150856572465364531, guid: d3a3d7a04aaf71a4aba32012a91e0982, type: 3}
   playerScoreStrip: {fileID: 1561558989313539869, guid: dbd1b6297ad96004883d6009c43ad380, type: 3}

@@ -273,6 +273,11 @@ namespace Yahtzee.UI
             RefreshSummary();
         }
 
+        private static string GraceDayLabel(int days)
+        {
+            return GameText.Get("ui.lobby.grace_day_" + days.ToString(CultureInfo.InvariantCulture));
+        }
+
         private void RefreshSummary()
         {
             if (_summaryLine != null)
@@ -286,7 +291,7 @@ namespace Yahtzee.UI
                     : GameText.Get("ui.lobby.summary_locked");
                 _summaryLine.text = GameText.Format(
                     "ui.lobby.summary_line",
-                    _players.ToString(CultureInfo.InvariantCulture),
+                _players.ToString(CultureInfo.InvariantCulture),
                     pace,
                     time,
                     access);
@@ -540,7 +545,9 @@ namespace Yahtzee.UI
                 row, "async", GameText.Get("ui.lobby.mode_async"), null, 56f, false, () => SelectMode(true), 14f);
             _paceHint = UiFactory.CreateFigmaLabel(
                 block, "PaceHint", GameText.Get("ui.lobby.hint_pace_live"),
-                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.MidlineLeft);
+                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.TopLeft);
+            _paceHint.enableWordWrapping = true;
+            _paceHint.overflowMode = TextOverflowModes.Overflow;
             _paceHint.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(18f);
         }
 
@@ -568,8 +575,9 @@ namespace Yahtzee.UI
 
             _timeHint = UiFactory.CreateFigmaLabel(
                 _timeBlock.transform, "TimeHint", GameText.Get("ui.lobby.hint_turn_seconds"),
-                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.MidlineLeft);
-            _timeHint.fontStyle = FontStyles.Italic;
+                11f, FontWeight.Medium, LobbyChrome.TextHint, TextAlignmentOptions.TopLeft);
+            _timeHint.enableWordWrapping = true;
+            _timeHint.overflowMode = TextOverflowModes.Overflow;
             _timeHint.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(18f);
         }
 
@@ -585,12 +593,12 @@ namespace Yahtzee.UI
                 _graceButtons[i] = LobbyChrome.CreateLabeledChip(
                     row,
                     days.ToString(CultureInfo.InvariantCulture),
-                    days.ToString(CultureInfo.InvariantCulture),
+                    GraceDayLabel(days),
                     null,
                     48f,
                     days == _graceDays,
                     () => SelectGraceDays(days),
-                    14f,
+                    13f,
                     12f);
             }
 
@@ -750,14 +758,6 @@ namespace Yahtzee.UI
             var lineLe = _summaryLine.gameObject.AddComponent<LayoutElement>();
             lineLe.preferredHeight = UiFactory.FigmaPx(16.5f);
             lineLe.flexibleWidth = 1f;
-
-            var chevron = LobbyChrome.AddIcon(summary.transform, LobbyChrome.IconChevron, 7.5f, 12f, LobbyChrome.TextHint);
-            var chevronLe = chevron.GetComponent<LayoutElement>();
-            if (chevronLe != null)
-            {
-                chevronLe.flexibleWidth = 0f;
-                chevronLe.flexibleHeight = 0f;
-            }
 
             var actions = new GameObject("Actions", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
             actions.layer = gameObject.layer;

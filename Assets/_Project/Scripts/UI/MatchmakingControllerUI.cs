@@ -48,6 +48,7 @@ namespace Yahtzee.UI
         {
             UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
             EnsureSearchView();
+            MarkBuiltLocale();
         }
 
         public override void Show()
@@ -55,6 +56,12 @@ namespace Yahtzee.UI
             UiFactory.EnsureScreenFillsCanvas((RectTransform)transform);
             UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
             base.Show();
+            if (NeedsLocaleRefresh)
+            {
+                EnsureSearchView()?.RefreshLocalizedCopy();
+                MarkBuiltLocale();
+            }
+
             // When MatchmakingScreen lives on the same GO it owns Show→StartQueueSearch.
             if (GetComponent<MatchmakingScreen>() == null)
                 StartQueueSearch();
@@ -379,6 +386,9 @@ namespace Yahtzee.UI
         {
             if (_enteringMatch)
                 return;
+
+            var searchMode = _queueMode == 2 ? "tournament" : _queueMode == 1 ? "ranked" : "quick";
+            PlayTelemetry.CancelSearch(searchMode, _elapsedSeconds);
 
             var session = ++_session;
             _accepting = false;

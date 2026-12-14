@@ -367,6 +367,7 @@ namespace Yahtzee.Network
             PlayerPrefs.SetString(YahtzeeConfig.Current.TokenPrefKey, _token);
             PlayerPrefs.Save();
             PushTokenBridge.EnsureExists();
+            PlayTelemetry.Flush();
             return true;
         }
 

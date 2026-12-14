@@ -44,6 +44,9 @@ namespace Yahtzee.UI
             UiFactory.ApplyOpaqueMenuBackground(rect);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
+            if (NeedsLocaleRefresh)
+                _built = false;
+
             if (!_built)
                 Prewarm();
 
@@ -154,6 +157,7 @@ namespace Yahtzee.UI
             Wire(shell.TutorialButton, OpenTutorial);
             Wire(shell.BackButton, ReturnToMenu);
             ModeHubFactory.Finalize(shell);
+            MarkBuiltLocale();
         }
 
         private static void Wire(Button button, UnityEngine.Events.UnityAction action)

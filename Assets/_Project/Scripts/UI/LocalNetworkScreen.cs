@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -23,7 +24,6 @@ namespace Yahtzee.UI
         private static readonly Color CardDepth = Hex(0xE4E0D6);
         private static readonly Color PlayerCardFace = Color.white;
         private static readonly Color PlayerCardShadow = new Color(0f, 0f, 0f, 0.08f);
-        private static readonly Color InputFace = Hex(0xFAF9F6);
         private static readonly Color IpPill = Hex(0xF0EDE4);
         private static readonly Color TextDark = Hex(0x1A1A1A);
         private static readonly Color TextMuted = Hex(0x7D7D7D);
@@ -48,9 +48,14 @@ namespace Yahtzee.UI
         private bool _openBluetooth;
         private bool _scanning;
         private bool _scanMode;
+        private int _bluetoothScanId;
+        private bool _bluetoothSearching;
+        private float _bluetoothScanArmedAt;
+        private Coroutine _bluetoothScanWatch;
         private bool _joining;
         private bool _joinFromIp;
         private Button _bluetoothModeButton;
+        private ScrollRect _deviceScroll;
         private TextMeshProUGUI _titleText;
         private TextMeshProUGUI _subtitleText;
         private TextMeshProUGUI _scanStatusText;
@@ -183,11 +188,13 @@ namespace Yahtzee.UI
         {
             if (_bluetoothMode)
             {
+                CancelBluetoothScan();
                 PassAndPlayManager.Close();
                 if (LocalNetworkManager.HasInstance)
                     LocalNetworkManager.Instance.StopSession();
                 ClearServerList();
                 BluetoothNetworkManager.Instance.StartBluetoothHost();
+                RefreshModeUi();
                 return;
             }
 
@@ -261,8 +268,17 @@ namespace Yahtzee.UI
         {
             if (_bluetoothMode)
             {
+                CancelBluetoothScan();
+                _bluetoothSearching = true;
+                _bluetoothScanArmedAt = Time.realtimeSinceStartup;
+                _bluetoothScanId++;
                 ClearServerList();
+                RefreshModeUi();
                 BluetoothNetworkManager.Instance.DiscoverAndConnectBluetooth();
+#if UNITY_EDITOR
+                var scanId = _bluetoothScanId;
+                _bluetoothScanWatch = StartCoroutine(WatchEmptyBluetoothScan(scanId));
+#endif
                 return;
             }
 
@@ -305,6 +321,7 @@ namespace Yahtzee.UI
                     table.StopSession();
             }
 
+            CancelBluetoothScan();
             if (BluetoothNetworkManager.HasInstance)
             {
                 var radio = BluetoothNetworkManager.Instance;
@@ -573,9 +590,21 @@ namespace Yahtzee.UI
 
             var address = found.Address;
             var bluetooth = _bluetoothMode;
-            join.onClick.RemoveAllListeners();
-            join.onClick.AddListener(GameAudio.PlayUiClick);
-            join.onClick.AddListener(() =>
+            join.interactable = true;
+            WireJoin(join, address, bluetooth);
+            var card = row.GetComponent<Button>();
+            if (card != null)
+                WireJoin(card, address, bluetooth);
+        }
+
+        private void WireJoin(Button button, string address, bool bluetooth)
+        {
+            if (button == null)
+                return;
+
+            button.onClick.RemoveAllListeners();
+            button.onClick.AddListener(GameAudio.PlayUiClick);
+            button.onClick.AddListener(() =>
             {
                 if (bluetooth)
                     ConnectBluetooth(address);
@@ -655,15 +684,159 @@ namespace Yahtzee.UI
                 Name = found.Name,
                 Address = found.Address
             });
+            if (serverListContainer != null)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(serverListContainer.GetComponent<RectTransform>());
         }
 
         private void OnBluetoothStatus(string status)
         {
-            if (!_bluetoothMode || !isActiveAndEnabled)
+            if (!_bluetoothMode || !isActiveAndEnabled || string.IsNullOrWhiteSpace(status))
                 return;
 
-            if (!string.IsNullOrWhiteSpace(status))
+            if (IsBluetoothUnavailable(status))
+            {
+                CancelBluetoothScan();
+                RefreshModeUi();
+                PlayerFeedback.Toast(status, ToastKind.Warning);
+                return;
+            }
+
+            var noneFound = GameText.Get("ui.bluetooth.none_found");
+            var searchFinished = status == GameText.Get("ui.bluetooth.search_done")
+                                 || status == GameText.Get("ui.bluetooth.scan_done_pick")
+                                 || status == noneFound;
+            if (status == GameText.Get("ui.bluetooth.scan_not_started")
+                || MatchesBluetoothFormat(status, "ui.bluetooth.scan_failed")
+                || MatchesBluetoothFormat(status, "ui.bluetooth.search_unavailable"))
+            {
+                CancelBluetoothScan();
+                RefreshModeUi();
+                PlayerFeedback.Toast(status, ToastKind.Warning);
+                return;
+            }
+
+            if (searchFinished)
+            {
+                if (!_bluetoothSearching)
+                    return;
+
+                // A finish signal queued by the scan we just closed is not this search.
+                if (Time.realtimeSinceStartup - _bluetoothScanArmedAt < 0.75f)
+                    return;
+
+                var empty = status == noneFound || serverListContainer == null || serverListContainer.childCount == 0;
+                CancelBluetoothScan();
+                RefreshModeUi();
+                if (empty)
+                    PlayerFeedback.Toast(noneFound, ToastKind.Warning);
+                return;
+            }
+
+            if (IsBluetoothHostReady(status) || IsBluetoothJoinNotice(status))
+            {
                 PlayerFeedback.Toast(status, ToastKind.Info);
+                return;
+            }
+
+            if (IsBluetoothProgress(status))
+                return;
+
+            PlayerFeedback.Toast(status, ToastKind.Warning);
+        }
+
+        private static bool IsBluetoothProgress(string status)
+        {
+            if (status == GameText.Get("ui.bluetooth.searching")
+                || status == GameText.Get("ui.bluetooth.scanning_local")
+                || status == GameText.Get("ui.bluetooth.scan_prompt")
+                || status == GameText.Get("ui.bluetooth.enabling_visibility")
+                || status == GameText.Get("ui.bluetooth.opening")
+                || status == GameText.Get("ui.bluetooth.connecting")
+                || status == GameText.Get("ui.bluetooth.channel_open")
+                || status == GameText.Get("ui.bluetooth.already_waiting")
+                || status == GameText.Get("ui.bluetooth.already_connected")
+                || status == GameText.Get("ui.bluetooth.paired")
+                || status == GameText.Get("ui.bluetooth.match_started")
+                || status == GameText.Get("ui.bluetooth.match_over")
+                || status == GameText.Get("ui.bluetooth.peer_joined_local"))
+                return true;
+
+            return false;
+        }
+
+        private static bool IsBluetoothJoinNotice(string status)
+        {
+            if (status == GameText.Get("ui.bluetooth.host_waits"))
+                return true;
+
+            return MatchesBluetoothFormat(status, "ui.bluetooth.connecting_to");
+        }
+
+        private static bool MatchesBluetoothFormat(string status, string key)
+        {
+            var template = GameText.Get(key);
+            var brace = template.IndexOf('{');
+            if (brace < 0)
+                return status == template;
+
+            var end = template.IndexOf('}', brace);
+            if (end < 0)
+                return false;
+
+            var prefix = template.Substring(0, brace);
+            var suffix = template.Substring(end + 1);
+            return status.Length >= prefix.Length + suffix.Length
+                   && (prefix.Length == 0 || status.StartsWith(prefix, StringComparison.Ordinal))
+                   && (suffix.Length == 0 || status.EndsWith(suffix, StringComparison.Ordinal));
+        }
+
+        private static bool IsBluetoothHostReady(string status)
+        {
+            if (status == GameText.Get("ui.bluetooth.confirm_visibility"))
+                return true;
+
+            var emulation = GameText.Get("ui.bluetooth.emulation");
+            var brace = emulation.IndexOf('{');
+            return brace > 0 && status.StartsWith(emulation.Substring(0, brace), StringComparison.Ordinal);
+        }
+
+        private static bool IsBluetoothUnavailable(string status)
+        {
+            return status == GameText.Get("ui.bluetooth.enable_bluetooth")
+                   || status == GameText.Get("ui.bluetooth.no_adapter")
+                   || status == GameText.Get("ui.bluetooth.permission_bluetooth")
+                   || status == GameText.Get("ui.bluetooth.permission_location")
+                   || status == GameText.Get("ui.bluetooth.web_unavailable");
+        }
+
+        private void CancelBluetoothScan()
+        {
+            _bluetoothSearching = false;
+            _bluetoothScanId++;
+            if (_bluetoothScanWatch == null)
+                return;
+
+            StopCoroutine(_bluetoothScanWatch);
+            _bluetoothScanWatch = null;
+        }
+
+        private IEnumerator WatchEmptyBluetoothScan(int scanId)
+        {
+            yield return new WaitForSeconds(3f);
+            _bluetoothScanWatch = null;
+            if (!isActiveAndEnabled || !_bluetoothMode || !_bluetoothSearching || scanId != _bluetoothScanId)
+                yield break;
+
+            if (serverListContainer != null && serverListContainer.childCount > 0)
+            {
+                _bluetoothSearching = false;
+                RefreshModeUi();
+                yield break;
+            }
+
+            _bluetoothSearching = false;
+            RefreshModeUi();
+            PlayerFeedback.Toast(GameText.Get("ui.bluetooth.none_found"), ToastKind.Warning);
         }
 
         private void ConnectBluetooth(string address)
@@ -677,6 +850,8 @@ namespace Yahtzee.UI
         private void ClearServerList()
         {
             _seenAddresses.Clear();
+            if (_deviceScroll != null)
+                _deviceScroll.verticalNormalizedPosition = 1f;
             if (serverListContainer == null)
                 return;
 
@@ -792,14 +967,18 @@ namespace Yahtzee.UI
             if (serverListContainer == null)
                 serverListContainer = CreateVerticalList("ServerList");
 
-            // Figma 87:20 — rebuild if missing Join/Label or Name still has a forced LayoutElement
-            // (undersized preferredHeight + Ellipsis made TMP emit an empty mesh).
-            var nameLe = serverRowPrefab != null
-                ? serverRowPrefab.transform.Find("Content/Name")?.GetComponent<LayoutElement>()
+            // Rebuild rows that still let the name/address paint over the Join button.
+            var nameLabel = serverRowPrefab != null
+                ? serverRowPrefab.transform.Find("Content/Name")?.GetComponent<TextMeshProUGUI>()
                 : null;
+            var rowContent = serverRowPrefab != null ? serverRowPrefab.transform.Find("Content") : null;
             if (serverRowPrefab == null
+                || serverRowPrefab.GetComponent<Button>() == null
                 || serverRowPrefab.transform.Find("Join/Label") == null
-                || nameLe != null)
+                || nameLabel == null
+                || nameLabel.overflowMode != TextOverflowModes.Ellipsis
+                || rowContent == null
+                || rowContent.GetComponent<RectMask2D>() == null)
             {
                 if (serverRowPrefab != null)
                     Destroy(serverRowPrefab);
@@ -829,8 +1008,12 @@ namespace Yahtzee.UI
                 _playerRowPrefab = CreatePlayerRowPrefab();
             }
 
-            if (BluetoothNetworkManager.IsSupported && _bluetoothModeButton == null)
-                _bluetoothModeButton = UiFactory.CreateMenuRow(transform, GameText.Get("ui.local_network.mode_bluetooth"));
+            if (_bluetoothModeButton != null)
+            {
+                _bluetoothModeButton.gameObject.SetActive(false);
+                Destroy(_bluetoothModeButton.gameObject);
+                _bluetoothModeButton = null;
+            }
 
             // Recreate Back when chrome radius changes (old outline kept a 12px atlas).
             if (backToMenuButton != null && BackOutlineNeedsRebuild(backToMenuButton))
@@ -923,8 +1106,10 @@ namespace Yahtzee.UI
 
             if (_titleText != null)
             {
-                _titleText.gameObject.SetActive(!_bluetoothMode);
-                if (hosting)
+                _titleText.gameObject.SetActive(true);
+                if (_bluetoothMode)
+                    StyleTitle(_titleText, GameText.Get("ui.bluetooth.title"), 36f, 45f, wrap: false);
+                else if (hosting)
                     StyleTitle(_titleText, GameText.Get("ui.local_network.room_open_title"), 28f, 36f, wrap: false);
                 else if (scanningUi)
                     StyleTitle(_titleText, GameText.Get("ui.local_network.open_rooms_title"), 36f, 45f, wrap: true);
@@ -936,7 +1121,13 @@ namespace Yahtzee.UI
 
             if (_subtitleText != null)
             {
-                if (idleWifi)
+                if (_bluetoothMode)
+                {
+                    _subtitleText.gameObject.SetActive(true);
+                    StyleSubtitle(_subtitleText, GameText.Get("ui.bluetooth.mode_hint"));
+                    _subtitleText.color = ModeHubFactory.Subtitle;
+                }
+                else if (idleWifi)
                 {
                     _subtitleText.gameObject.SetActive(true);
                     StyleSubtitle(_subtitleText, GameText.Get("ui.local_network.hint_create_or_scan"));
@@ -981,8 +1172,11 @@ namespace Yahtzee.UI
             {
                 var showScanButton = idleWifi || _bluetoothMode || (scanningUi && !_scanning);
                 scanNetworkButton.gameObject.SetActive(showScanButton);
+                scanNetworkButton.interactable = !_bluetoothMode || !_bluetoothSearching;
                 if (_bluetoothMode)
-                    SetButtonCaption(scanNetworkButton, GameText.Get("ui.bluetooth.search_devices"));
+                    SetButtonCaption(scanNetworkButton, GameText.Get(_bluetoothSearching
+                        ? "ui.bluetooth.searching"
+                        : "ui.bluetooth.search_devices"));
                 else if (scanningUi)
                     SetButtonCaption(scanNetworkButton, GameText.Get("ui.local_network.scan_again"));
                 else
@@ -993,7 +1187,7 @@ namespace Yahtzee.UI
                 serverListContainer.gameObject.SetActive(scanningUi || _bluetoothMode);
 
             if (_bluetoothModeButton != null)
-                _bluetoothModeButton.gameObject.SetActive(BluetoothNetworkManager.IsSupported && idleWifi);
+                _bluetoothModeButton.gameObject.SetActive(false);
 
             if (startMatchButton != null)
             {
@@ -1029,6 +1223,23 @@ namespace Yahtzee.UI
 
             if (startMatchButton != null)
                 UiFactory.Place(startMatchButton.GetComponent<RectTransform>(), 0.085f, 0.13f, 0.915f, 0.205f);
+
+            if (_bluetoothMode)
+            {
+                const float column = 0.053f;
+                if (_titleText != null)
+                    UiFactory.Place(_titleText.rectTransform, column, 0.86f, 1f - column, 0.94f);
+                if (_subtitleText != null)
+                    UiFactory.Place(_subtitleText.rectTransform, column, 0.76f, 1f - column, 0.855f);
+                if (startHostButton != null)
+                    UiFactory.Place(startHostButton.GetComponent<RectTransform>(), column, 0.655f, 1f - column, 0.74f);
+                if (scanNetworkButton != null)
+                    UiFactory.Place(scanNetworkButton.GetComponent<RectTransform>(), column, 0.555f, 1f - column, 0.64f);
+                PlaceDeviceScroll(column, 0.125f, 1f - column, 0.535f);
+                return;
+            }
+
+            ReleaseDeviceScroll();
 
             if ((hosting || guestLobby) && !_bluetoothMode)
             {
@@ -1081,6 +1292,88 @@ namespace Yahtzee.UI
                 UiFactory.Place(connectManualButton.GetComponent<RectTransform>(), 0.043f, 0.26f, 0.957f, 0.34f);
         }
 
+        private void PlaceDeviceScroll(float xMin, float yMin, float xMax, float yMax)
+        {
+            if (serverListContainer == null)
+                return;
+
+            var scroll = EnsureDeviceScroll();
+            var content = serverListContainer.GetComponent<RectTransform>();
+            if (content.parent != scroll.viewport)
+                content.SetParent(scroll.viewport, false);
+
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(1f, 1f);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = new Vector2(0f, content.sizeDelta.y);
+
+            var contentMask = serverListContainer.GetComponent<RectMask2D>();
+            if (contentMask != null)
+                Destroy(contentMask);
+
+            var fitter = serverListContainer.GetComponent<ContentSizeFitter>();
+            if (fitter != null)
+                fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            scroll.gameObject.SetActive(serverListContainer.gameObject.activeSelf);
+            UiFactory.Place(scroll.GetComponent<RectTransform>(), xMin, yMin, xMax, yMax);
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+        }
+
+        private void ReleaseDeviceScroll()
+        {
+            if (_deviceScroll != null)
+                _deviceScroll.gameObject.SetActive(false);
+
+            if (serverListContainer == null || serverListContainer.parent == transform)
+                return;
+
+            serverListContainer.SetParent(transform, false);
+            var fitter = serverListContainer.GetComponent<ContentSizeFitter>();
+            if (fitter != null)
+                fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        }
+
+        private ScrollRect EnsureDeviceScroll()
+        {
+            if (_deviceScroll != null)
+                return _deviceScroll;
+
+            var scrollObject = new GameObject(
+                "DeviceScroll",
+                typeof(RectTransform),
+                typeof(Image),
+                typeof(ScrollRect));
+            scrollObject.layer = gameObject.layer;
+            scrollObject.transform.SetParent(transform, false);
+            var hit = scrollObject.GetComponent<Image>();
+            hit.sprite = UiFactory.SolidSprite;
+            hit.color = new Color(1f, 1f, 1f, 0.01f);
+            hit.raycastTarget = true;
+
+            var viewportObject = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
+            viewportObject.layer = gameObject.layer;
+            viewportObject.transform.SetParent(scrollObject.transform, false);
+            UiFactory.Stretch(viewportObject.GetComponent<RectTransform>());
+            var viewportImage = viewportObject.GetComponent<Image>();
+            viewportImage.sprite = UiFactory.SolidSprite;
+            viewportImage.color = new Color(1f, 1f, 1f, 0.01f);
+            viewportImage.raycastTarget = true;
+
+            var scroll = scrollObject.GetComponent<ScrollRect>();
+            scroll.viewport = viewportObject.GetComponent<RectTransform>();
+            scroll.content = serverListContainer.GetComponent<RectTransform>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 30f;
+            scroll.inertia = true;
+            _deviceScroll = scroll;
+            return scroll;
+        }
+
         private void PlaceBack(float x0, float y0, float x1, float y1)
         {
             var target = _backWrap != null
@@ -1107,38 +1400,13 @@ namespace Yahtzee.UI
 
         private TMP_InputField CreateIpField()
         {
-            var fieldObject = new GameObject("IpInput", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
-            fieldObject.layer = gameObject.layer;
-            fieldObject.transform.SetParent(transform, false);
-            var image = fieldObject.GetComponent<Image>();
-            image.sprite = UiFactory.SolidSprite;
-            image.type = Image.Type.Sliced;
-            image.color = InputFace;
-            UiFactory.EnsureRoundedImage(fieldObject).Configure(16f, 343, 56, false);
-            var rect = fieldObject.GetComponent<RectTransform>();
-
-            var text = UiFactory.CreateAutoLabel(fieldObject.transform, "Text", string.Empty, TextAlignmentOptions.MidlineLeft);
-            text.fontSize = 17f;
-            text.color = TextDark;
-            text.raycastTarget = false;
-            UiFactory.Stretch(text.rectTransform);
-            text.rectTransform.offsetMin = new Vector2(20f, 6f);
-            text.rectTransform.offsetMax = new Vector2(-20f, -6f);
-
-            var placeholder = UiFactory.CreateAutoLabel(fieldObject.transform, "Placeholder", GameText.Get("ui.local_network.ip_placeholder"), TextAlignmentOptions.MidlineLeft);
-            placeholder.fontStyle = FontStyles.Italic | FontStyles.Bold;
-            placeholder.fontSize = 17f;
-            placeholder.color = Hex(0xB5B2AA);
-            placeholder.raycastTarget = false;
-            UiFactory.Stretch(placeholder.rectTransform);
-            placeholder.rectTransform.offsetMin = new Vector2(20f, 6f);
-            placeholder.rectTransform.offsetMax = new Vector2(-20f, -6f);
-
-            var field = fieldObject.GetComponent<TMP_InputField>();
-            field.textViewport = rect;
-            field.textComponent = text;
-            field.placeholder = placeholder;
-            field.lineType = TMP_InputField.LineType.SingleLine;
+            var field = LobbyChrome.CreateField(
+                transform,
+                "IpInput",
+                GameText.Get("ui.local_network.ip_placeholder"),
+                56f,
+                LobbyChrome.White);
+            LobbyChrome.AddHardDepth(field.transform, LobbyChrome.SoftDepth, 16f, 335, 56);
             field.contentType = TMP_InputField.ContentType.Standard;
             return field;
         }
@@ -1235,6 +1503,9 @@ namespace Yahtzee.UI
             shadow.effectColor = CardDepth;
             shadow.effectDistance = new Vector2(0f, -UiFactory.FigmaPx(4f));
             shadow.useGraphicAlpha = true;
+            var cardButton = row.AddComponent<Button>();
+            cardButton.targetGraphic = image;
+            cardButton.transition = Selectable.Transition.None;
             var element = row.GetComponent<LayoutElement>();
             var rowPx = UiFactory.FigmaPx(rowH);
             element.minHeight = rowPx;
@@ -1257,7 +1528,9 @@ namespace Yahtzee.UI
             content.transform.SetParent(row.transform, false);
             var contentLe = content.GetComponent<LayoutElement>();
             contentLe.flexibleWidth = 1f;
-            contentLe.minWidth = UiFactory.FigmaPx(120f);
+            contentLe.minWidth = 0f;
+            contentLe.preferredWidth = 0f;
+            content.AddComponent<RectMask2D>();
             var v = content.GetComponent<VerticalLayoutGroup>();
             v.childAlignment = TextAnchor.MiddleLeft;
             v.childControlWidth = true;
@@ -1269,13 +1542,14 @@ namespace Yahtzee.UI
             var name = UiFactory.CreateFigmaLabel(
                 content.transform, "Name", string.Empty, 20f, FontWeight.SemiBold, TextDark, TextAlignmentOptions.Left, 0.0586f);
             name.textWrappingMode = TextWrappingModes.NoWrap;
-            // Overflow: Ellipsis + a short LayoutElement height makes TMP drop the whole line (0 chars).
-            name.overflowMode = TextOverflowModes.Overflow;
+            name.overflowMode = TextOverflowModes.Ellipsis;
+            FitRowLabel(name, 24f);
 
             var ip = UiFactory.CreateFigmaLabel(
                 content.transform, "Ip", string.Empty, 15f, FontWeight.Regular, TextDark, TextAlignmentOptions.Left, 0.0732f);
             ip.textWrappingMode = TextWrappingModes.NoWrap;
-            ip.overflowMode = TextOverflowModes.Overflow;
+            ip.overflowMode = TextOverflowModes.Ellipsis;
+            FitRowLabel(ip, 20f);
             var ipColor = ip.color;
             ipColor.a = 0.6f;
             ip.color = ipColor;
@@ -1315,12 +1589,37 @@ namespace Yahtzee.UI
                 join.transform, "Label", GameText.Get("ui.local_network.join_row"), 16f, FontWeight.SemiBold, Color.white, TextAlignmentOptions.Center, 0.1406f);
             joinLabel.textWrappingMode = TextWrappingModes.NoWrap;
             joinLabel.overflowMode = TextOverflowModes.Ellipsis;
+            joinImg.raycastTarget = true;
             var joinBtn = join.GetComponent<Button>();
             joinBtn.targetGraphic = joinImg;
-            joinBtn.transition = Selectable.Transition.None;
+            joinBtn.transition = Selectable.Transition.ColorTint;
+            var colors = joinBtn.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(0.92f, 0.92f, 0.92f, 1f);
+            colors.pressedColor = new Color(0.72f, 0.72f, 0.78f, 1f);
+            colors.selectedColor = Color.white;
+            colors.disabledColor = new Color(1f, 1f, 1f, 0.45f);
+            colors.fadeDuration = 0.08f;
+            joinBtn.colors = colors;
 
             row.SetActive(false);
             return row;
+        }
+
+        private static void FitRowLabel(TextMeshProUGUI label, float minHeightFigma)
+        {
+            if (label == null)
+                return;
+
+            var element = label.gameObject.GetComponent<LayoutElement>();
+            if (element == null)
+                element = label.gameObject.AddComponent<LayoutElement>();
+            element.flexibleWidth = 1f;
+            element.minWidth = 0f;
+            // preferredWidth 0 stops TMP from reserving the full unwrapped string and sliding under Join.
+            // Leave preferredHeight unset: a short forced height plus Ellipsis drops the whole line.
+            element.preferredWidth = 0f;
+            element.minHeight = UiFactory.FigmaPx(minHeightFigma);
         }
 
         private GameObject CreatePlayerRowPrefab()

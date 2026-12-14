@@ -76,6 +76,12 @@ namespace Yahtzee.UI
             tipText = tipLabel;
             continueButton = continueBtn;
             backButton = backBtn;
+            EnsureTipInfoCircle();
+        }
+
+        private void OnEnable()
+        {
+            EnsureTipInfoCircle();
         }
 
         public void SetQueueMode(int queueMode)
@@ -106,6 +112,10 @@ namespace Yahtzee.UI
             if (continueButton != null)
                 continueButton.gameObject.SetActive(!searching);
 
+            PlaceEstimate(searching);
+            FitEstimateBadge();
+            _columnFitted = false;
+
             if (queueDot != null)
                 queueDot.color = searching
                     ? MatchmakingSearchViewBuilder.DotActive
@@ -128,8 +138,11 @@ namespace Yahtzee.UI
 
         public void SetEstimate(string value)
         {
-            if (estimateText != null)
-                estimateText.text = value ?? string.Empty;
+            if (estimateText == null)
+                return;
+
+            estimateText.text = value ?? string.Empty;
+            FitEstimateBadge();
         }
 
         public void SetQueueCount(int count)
@@ -221,6 +234,7 @@ namespace Yahtzee.UI
 
             if (tipCard != null)
                 tipCard.SetActive(true);
+            EnsureTipInfoCircle();
             if (tipText != null)
                 tipText.text = _serverTip;
 
@@ -230,6 +244,8 @@ namespace Yahtzee.UI
 
         private void LateUpdate()
         {
+            FitColumnToCanvas();
+
             if (!_tipVisible || tipCard == null || !tipCard.activeInHierarchy || tipText == null)
                 return;
             if (_tipFitted)
@@ -239,10 +255,239 @@ namespace Yahtzee.UI
             MatchmakingSearchViewBuilder.FitTipCardHeight(tipCard, tipText);
             var cardRt = tipCard.transform as RectTransform;
             _tipFitted = cardRt != null && cardRt.rect.width >= 200f;
+            _columnFitted = false;
+        }
+
+        /// <summary>
+        /// The wait pill belongs to the searching block. The patience screen is a failed
+        /// search, so that block stays hidden and the estimate goes with it.
+        /// </summary>
+        /// <summary>
+        /// Prefab reload drops the runtime circle sprite, so the info badge is rebuilt as a disc.
+        /// </summary>
+        private void EnsureTipInfoCircle()
+        {
+            if (tipCard == null)
+                return;
+
+            var info = tipCard.transform.Find("Margin/Info");
+            var img = info != null ? info.GetComponent<Image>() : null;
+            if (img == null)
+                return;
+
+            var rounded = info.GetComponent<UiRoundedImage>();
+            if (rounded != null)
+            {
+                if (Application.isPlaying)
+                    Destroy(rounded);
+                else
+                    DestroyImmediate(rounded);
+            }
+
+            var diameter = 59f;
+            var le = info.GetComponent<LayoutElement>();
+            if (le != null && le.preferredWidth > 0f)
+                diameter = le.preferredWidth;
+            var atlas = Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(24f, diameter) * 8f), 128, 1024);
+            img.sprite = UiFactory.CreateRoundedSprite(atlas, atlas, atlas / 2);
+            img.type = Image.Type.Simple;
+            img.preserveAspect = true;
+            img.pixelsPerUnitMultiplier = 1f;
+            img.raycastTarget = false;
+        }
+
+        private void PlaceEstimate(bool searching)
+        {
+            if (estimateText == null)
+                return;
+
+            var badge = estimateText.transform.parent as RectTransform;
+            if (badge == null)
+                return;
+
+            if (searchingBlock != null && badge.parent != searchingBlock.transform)
+                badge.SetParent(searchingBlock.transform, false);
+
+            badge.SetAsLastSibling();
+            badge.gameObject.SetActive(searching);
+        }
+
+        /// <summary>
+        /// Hug the clock and the estimate. A full-pill sprite with preserveAspect draws
+        /// shorter than the label, so the capsule is sliced and the width follows the text.
+        /// </summary>
+        private void FitEstimateBadge()
+        {
+            if (estimateText == null)
+                return;
+
+            var badge = estimateText.transform.parent as RectTransform;
+            if (badge == null)
+                return;
+
+            var rounded = badge.GetComponent<UiRoundedImage>();
+            if (rounded != null)
+                rounded.ForceFullPill = false;
+
+            var image = badge.GetComponent<Image>();
+            if (image != null)
+            {
+                image.type = Image.Type.Sliced;
+                image.preserveAspect = false;
+            }
+
+            estimateText.enableWordWrapping = false;
+            estimateText.overflowMode = TextOverflowModes.Overflow;
+            var textWidth = Mathf.Ceil(estimateText.GetPreferredValues(estimateText.text ?? string.Empty).x);
+            var textLe = estimateText.GetComponent<LayoutElement>();
+            if (textLe != null)
+            {
+                textLe.preferredWidth = textWidth;
+                textLe.minWidth = textWidth;
+                textLe.flexibleWidth = 0f;
+            }
+
+            var layout = badge.GetComponent<HorizontalLayoutGroup>();
+            var pad = layout != null ? layout.padding.left + layout.padding.right : 0;
+            var gap = layout != null ? layout.spacing : 0f;
+            var clock = badge.Find("Clock") as RectTransform;
+            var clockWidth = 0f;
+            if (clock != null)
+            {
+                var clockLe = clock.GetComponent<LayoutElement>();
+                clockWidth = clockLe != null && clockLe.preferredWidth > 0f
+                    ? clockLe.preferredWidth
+                    : clock.rect.width;
+            }
+
+            var badgeWidth = pad + gap + clockWidth + textWidth;
+            var badgeLe = badge.GetComponent<LayoutElement>();
+            if (badgeLe != null)
+            {
+                badgeLe.preferredWidth = badgeWidth;
+                badgeLe.minWidth = badgeWidth;
+                badgeLe.flexibleWidth = 0f;
+            }
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(badge);
+        }
+
+        /// <summary>
+        /// Width-scaled Figma chrome is taller than a 1080x1920 canvas, which pushes
+        /// Back below the screen and clips the title into a few dots. Scale the column
+        /// down just enough to keep the title and the bottom actions inside the canvas.
+        /// </summary>
+        private void FitColumnToCanvas()
+        {
+            var column = transform.Find("Column") as RectTransform;
+            var canvas = GetComponentInParent<Canvas>();
+            var canvasRt = canvas != null ? canvas.transform as RectTransform : null;
+            if (column == null || canvasRt == null)
+                return;
+
+            var canvasSize = canvasRt.rect.size;
+            // CanvasScaler can report a taller rect than the Game view actually shows.
+            if (canvas.scaleFactor > 0.01f && Screen.height > 8)
+            {
+                var visibleHeight = Screen.height / canvas.scaleFactor;
+                if (visibleHeight > 8f)
+                    canvasSize.y = Mathf.Min(canvasSize.y, visibleHeight);
+            }
+            if (canvas.scaleFactor > 0.01f && Screen.width > 8)
+            {
+                var visibleWidth = Screen.width / canvas.scaleFactor;
+                if (visibleWidth > 8f)
+                    canvasSize.x = Mathf.Min(canvasSize.x, visibleWidth);
+            }
+            if (canvasSize.x < 8f || canvasSize.y < 8f)
+                return;
+            if (_columnFitted
+                && Mathf.Abs(_fittedCanvas.x - canvasSize.x) < 0.5f
+                && Mathf.Abs(_fittedCanvas.y - canvasSize.y) < 0.5f
+                && !ColumnEscapesCanvas(column, canvasRt))
+                return;
+
+            column.localScale = Vector3.one;
+            column.anchorMin = Vector2.zero;
+            column.anchorMax = Vector2.one;
+            column.pivot = new Vector2(0.5f, 0.5f);
+            column.offsetMin = Vector2.zero;
+            column.offsetMax = Vector2.zero;
+            column.anchoredPosition = Vector2.zero;
+
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(column);
+
+            var needed = ColumnContentHeight(column);
+            if (needed > canvasSize.y + 1f)
+            {
+                var scale = canvasSize.y / needed;
+                column.pivot = new Vector2(0.5f, 1f);
+                column.anchorMin = new Vector2(0.5f, 1f);
+                column.anchorMax = new Vector2(0.5f, 1f);
+                column.sizeDelta = new Vector2(canvasSize.x / scale, canvasSize.y / scale);
+                column.anchoredPosition = Vector2.zero;
+                column.localScale = new Vector3(scale, scale, 1f);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(column);
+            }
+
+            _fittedCanvas = canvasSize;
+            _columnFitted = true;
+        }
+
+        private static bool ColumnEscapesCanvas(RectTransform column, RectTransform canvasRt)
+        {
+            var canvasCorners = new Vector3[4];
+            canvasRt.GetWorldCorners(canvasCorners);
+            var canvasBottom = Mathf.Min(canvasCorners[0].y, canvasCorners[1].y);
+            var canvasTop = Mathf.Max(canvasCorners[0].y, canvasCorners[1].y);
+
+            for (var i = 0; i < column.childCount; i++)
+            {
+                var child = column.GetChild(i) as RectTransform;
+                if (child == null || !child.gameObject.activeSelf)
+                    continue;
+
+                var corners = new Vector3[4];
+                child.GetWorldCorners(corners);
+                var bottom = Mathf.Min(corners[0].y, corners[1].y);
+                var top = Mathf.Max(corners[0].y, corners[1].y);
+                if (bottom < canvasBottom - 1f || top > canvasTop + 1f)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static float ColumnContentHeight(RectTransform column)
+        {
+            var minY = float.PositiveInfinity;
+            var maxY = float.NegativeInfinity;
+            for (var i = 0; i < column.childCount; i++)
+            {
+                var child = column.GetChild(i) as RectTransform;
+                if (child == null || !child.gameObject.activeSelf)
+                    continue;
+
+                var corners = new Vector3[4];
+                child.GetWorldCorners(corners);
+                minY = Mathf.Min(minY, corners[0].y, corners[1].y);
+                maxY = Mathf.Max(maxY, corners[0].y, corners[1].y);
+            }
+
+            if (float.IsInfinity(minY) || float.IsInfinity(maxY))
+                return column.rect.height;
+
+            var scale = Mathf.Abs(column.lossyScale.y);
+            if (scale < 0.0001f)
+                scale = 1f;
+            return (maxY - minY) / scale;
         }
 
         private bool _tipFitted;
+        private bool _columnFitted;
         private bool _tipVisible;
+        private Vector2 _fittedCanvas;
         private string _serverTip;
 
         private void StyleContinueCaption()

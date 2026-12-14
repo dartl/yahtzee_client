@@ -90,6 +90,9 @@ namespace Yahtzee.Editor
             dirty |= Assign(ref catalog.lobbyPillToggle, "Assets/Prefabs/UI/Controls/LobbyPillToggle.prefab");
             dirty |= Assign(ref catalog.lobbyRoomRow, "Assets/Prefabs/UI/Controls/LobbyRoomRow.prefab");
             dirty |= Assign(ref catalog.lobbyPasswordCard, "Assets/Prefabs/UI/Controls/LobbyPasswordCard.prefab");
+            dirty |= Assign(ref catalog.leaderboardEntryRow, "Assets/Prefabs/UI/Controls/LeaderboardEntryRow.prefab");
+            dirty |= Assign(ref catalog.leaderboardSelfCard, "Assets/Prefabs/UI/Controls/LeaderboardSelfCard.prefab");
+            dirty |= Assign(ref catalog.settingsVolumeSlider, "Assets/Prefabs/UI/Controls/SettingsVolumeSlider.prefab");
             dirty |= Assign(ref catalog.scoreCell, "Assets/Prefabs/UI/Gameplay/ScoreCell.prefab");
             dirty |= Assign(ref catalog.playerChip, "Assets/Prefabs/UI/Gameplay/PlayerChip.prefab");
             dirty |= Assign(ref catalog.playerScoreStrip, "Assets/Prefabs/UI/Gameplay/PlayerScoreStrip.prefab");

@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Yahtzee.Audio;
 using Yahtzee.Core;
+using Yahtzee.Feedback;
 using Yahtzee.Localization;
 
 namespace Yahtzee.UI
@@ -18,6 +19,11 @@ namespace Yahtzee.UI
         private const float FrameH = 889f;
         private const float MarginX = 24f / FrameW;
         private const float ContentRight = (24f + 394f) / FrameW;
+
+        /// <summary>
+        /// Shop and Customization stay in the row, but the first release only explains that they ship later.
+        /// </summary>
+        private static readonly bool ShowShopAndCustomization = true;
 
         [SerializeField] private Button quickMatchButton;
         [SerializeField] private Button rankedMatchButton;
@@ -76,6 +82,8 @@ namespace Yahtzee.UI
             base.Show();
             EnsureBackdrop();
             ApplyGameTitle();
+            if (NeedsLocaleRefresh)
+                _chromeReady = false;
             var fullLayout = !_chromeReady || NeedsChromeRebuild();
             EnsureMenuChrome(force: false);
             var profile = GetComponent<MainMenuController>();
@@ -91,6 +99,7 @@ namespace Yahtzee.UI
             StyleMenuChrome();
             ArrangeMainButtons();
             _chromeReady = true;
+            MarkBuiltLocale();
             CacheScalerRef();
         }
 
@@ -132,6 +141,9 @@ namespace Yahtzee.UI
         {
             if (_settingsButton == null)
                 _settingsButton = UiFactory.CreateMenuTile(transform, GameText.Get("ui.menu.settings"));
+
+            if (!ShowShopAndCustomization)
+                return;
 
             if (_shopButton == null)
                 _shopButton = UiFactory.CreateMenuTile(transform, GameText.Get("ui.menu.shop"));
@@ -181,7 +193,7 @@ namespace Yahtzee.UI
             if (_offlineButton != null)
                 _offlineButton.interactable = localPlay;
             if (_shopButton != null)
-                _shopButton.interactable = localPlay && _shopAvailable;
+                _shopButton.interactable = localPlay;
         }
 
         private void OnEnable()
@@ -263,20 +275,24 @@ namespace Yahtzee.UI
 
         private void OpenShop()
         {
-            if (_menuLocked || !_shopAvailable || UIManager.Instance == null)
+            if (_menuLocked)
                 return;
 
-            GameAudio.PlayUiClick();
-            UIManager.Instance.SwitchToScreen(ScreenType.Shop);
+            AnnounceComingSoon();
         }
 
         private void OpenCustomization()
         {
-            if (_menuLocked || UIManager.Instance == null)
+            if (_menuLocked)
                 return;
 
+            AnnounceComingSoon();
+        }
+
+        private static void AnnounceComingSoon()
+        {
             GameAudio.PlayUiClick();
-            UIManager.Instance.SwitchToScreen(ScreenType.Customization);
+            PlayerFeedback.Toast(GameText.Get("ui.menu.coming_soon"), ToastKind.Info);
         }
 
         private void OpenFeedback()
@@ -446,8 +462,11 @@ namespace Yahtzee.UI
             UiFactory.StyleAccent(quickMatchButton);
             UiFactory.StyleGlass(_offlineButton);
             UiFactory.StyleMenuTile(_settingsButton);
-            UiFactory.StyleMenuTile(_shopButton);
-            UiFactory.StyleMenuTile(_customButton);
+            if (ShowShopAndCustomization)
+            {
+                UiFactory.StyleMenuTile(_shopButton);
+                UiFactory.StyleMenuTile(_customButton);
+            }
         }
 
         private void ArrangeMainButtons()
@@ -472,15 +491,32 @@ namespace Yahtzee.UI
             var settingsCaption = GameText.Get("ui.menu.settings");
             var shopCaption = GameText.Get("ui.menu.shop");
             var customCaption = GameText.Get("ui.menu.customization");
-            PlaceTileCaption(_settingsButton, settingsCaption,
-                24f / FrameW, tileBottom, 147.33f / FrameW, tileTop);
-            PlaceTileCaption(_shopButton, shopCaption,
-                159.33f / FrameW, tileBottom, 282.66f / FrameW, tileTop);
-            PlaceTileCaption(_customButton, customCaption,
-                294.66f / FrameW, tileBottom, 418f / FrameW, tileTop);
+            if (ShowShopAndCustomization)
+            {
+                PlaceTileCaption(_settingsButton, settingsCaption,
+                    24f / FrameW, tileBottom, 147.33f / FrameW, tileTop);
+                PlaceTileCaption(_shopButton, shopCaption,
+                    159.33f / FrameW, tileBottom, 282.66f / FrameW, tileTop);
+                PlaceTileCaption(_customButton, customCaption,
+                    294.66f / FrameW, tileBottom, 418f / FrameW, tileTop);
+            }
+            else
+            {
+                // Same tile size, centered in the 24–418 row.
+                const float tileWidth = 123.33f;
+                const float rowLeft = 24f;
+                const float rowRight = 418f;
+                var left = (rowLeft + rowRight - tileWidth) * 0.5f;
+                PlaceTileCaption(_settingsButton, settingsCaption,
+                    left / FrameW, tileBottom, (left + tileWidth) / FrameW, tileTop);
+            }
+
             UiFactory.StyleMenuTile(_settingsButton);
-            UiFactory.StyleMenuTile(_shopButton);
-            UiFactory.StyleMenuTile(_customButton);
+            if (ShowShopAndCustomization)
+            {
+                UiFactory.StyleMenuTile(_shopButton);
+                UiFactory.StyleMenuTile(_customButton);
+            }
 
             // Shared tile label: never larger than Online/Offline (≤20 Figma px), shrink to fit longest caption.
             const float onlineLabelCapFigmaPx = 20f;
@@ -488,8 +524,12 @@ namespace Yahtzee.UI
             var rowLabelFigmaPx = Mathf.Min(
                 onlineLabelCapFigmaPx,
                 ResolveRowLabelFigmaPx(quickMatchButton, _offlineButton, fallbackFigmaPx: onlineLabelCapFigmaPx));
-            var tiles = new[] { _settingsButton, _shopButton, _customButton };
-            var tileCaptions = new[] { settingsCaption, shopCaption, customCaption };
+            var tiles = ShowShopAndCustomization
+                ? new[] { _settingsButton, _shopButton, _customButton }
+                : new[] { _settingsButton };
+            var tileCaptions = ShowShopAndCustomization
+                ? new[] { settingsCaption, shopCaption, customCaption }
+                : new[] { settingsCaption };
             var tileLabelFigma = ComputeSharedTileLabelFigmaPx(
                 tiles,
                 tileCaptions,
@@ -497,11 +537,14 @@ namespace Yahtzee.UI
                 minFigmaPx: 8f);
 
             UiFactory.AttachTileMenuIcon(_settingsButton, "settings", tileLabelFigma);
-            UiFactory.AttachTileMenuIcon(_shopButton, "shop", tileLabelFigma);
-            UiFactory.AttachTileMenuIcon(_customButton, "custom", tileLabelFigma);
             ApplyMainMenuCaption(_settingsButton, settingsCaption, tileLabelFigma, allowWrap: false);
-            ApplyMainMenuCaption(_shopButton, shopCaption, tileLabelFigma, allowWrap: false);
-            ApplyMainMenuCaption(_customButton, customCaption, tileLabelFigma, allowWrap: false);
+            if (ShowShopAndCustomization)
+            {
+                UiFactory.AttachTileMenuIcon(_shopButton, "shop", tileLabelFigma);
+                UiFactory.AttachTileMenuIcon(_customButton, "custom", tileLabelFigma);
+                ApplyMainMenuCaption(_shopButton, shopCaption, tileLabelFigma, allowWrap: false);
+                ApplyMainMenuCaption(_customButton, customCaption, tileLabelFigma, allowWrap: false);
+            }
 
             // Caption rects exist only after AttachTileMenuIcon — clamp again against real label bounds.
             Canvas.ForceUpdateCanvases();
@@ -511,8 +554,11 @@ namespace Yahtzee.UI
                 maxFigmaPx: tileLabelFigma,
                 minFigmaPx: 8f);
             ApplyMainMenuCaption(_settingsButton, settingsCaption, tileLabelFigma, allowWrap: false);
-            ApplyMainMenuCaption(_shopButton, shopCaption, tileLabelFigma, allowWrap: false);
-            ApplyMainMenuCaption(_customButton, customCaption, tileLabelFigma, allowWrap: false);
+            if (ShowShopAndCustomization)
+            {
+                ApplyMainMenuCaption(_shopButton, shopCaption, tileLabelFigma, allowWrap: false);
+                ApplyMainMenuCaption(_customButton, customCaption, tileLabelFigma, allowWrap: false);
+            }
 
             EnsureFeedbackButton();
             EnsureQuitButton();

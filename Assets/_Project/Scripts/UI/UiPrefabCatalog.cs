@@ -41,6 +41,10 @@ namespace Yahtzee.UI
         public GameObject lobbyPillToggle;
         public GameObject lobbyRoomRow;
         public GameObject lobbyPasswordCard;
+        public GameObject leaderboardEntryRow;
+        public GameObject leaderboardSelfCard;
+        [Tooltip("Shared Settings volume slider (sound + music).")]
+        public GameObject settingsVolumeSlider;
 
         [Header("Gameplay")]
         public GameObject scoreCell;

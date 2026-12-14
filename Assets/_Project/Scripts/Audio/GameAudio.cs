@@ -7,32 +7,61 @@ namespace Yahtzee.Audio
     {
         private const string SfxKey = "yahtzee.settings.sfx";
         private const string MusicKey = "yahtzee.settings.music";
+        private const string SfxVolumeKey = "yahtzee.settings.sfx_volume";
+        private const string MusicVolumeKey = "yahtzee.settings.music_volume";
+        private const float MusicBaseVolume = 0.12f;
+        private const float MuteEpsilon = 0.001f;
 
         public static GameAudio Instance { get; private set; }
 
         private AudioSource _sfx;
         private AudioSource _music;
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
+        private static bool _migrated;
 
-        public static bool SfxEnabled
+        public static float SfxVolume
         {
-            get => PlayerPrefs.GetInt(SfxKey, 1) != 0;
+            get
+            {
+                MigrateLegacyIfNeeded();
+                return Mathf.Clamp01(PlayerPrefs.GetFloat(SfxVolumeKey, 1f));
+            }
             set
             {
-                PlayerPrefs.SetInt(SfxKey, value ? 1 : 0);
+                MigrateLegacyIfNeeded();
+                PlayerPrefs.SetFloat(SfxVolumeKey, Mathf.Clamp01(value));
                 PlayerPrefs.Save();
             }
         }
 
-        public static bool MusicEnabled
+        public static float MusicVolume
         {
-            get => PlayerPrefs.GetInt(MusicKey, 1) != 0;
+            get
+            {
+                MigrateLegacyIfNeeded();
+                return Mathf.Clamp01(PlayerPrefs.GetFloat(MusicVolumeKey, 1f));
+            }
             set
             {
-                PlayerPrefs.SetInt(MusicKey, value ? 1 : 0);
+                MigrateLegacyIfNeeded();
+                PlayerPrefs.SetFloat(MusicVolumeKey, Mathf.Clamp01(value));
                 PlayerPrefs.Save();
                 Ensure().ApplyMusicState();
             }
+        }
+
+        /// <summary>True when SFX volume is above mute.</summary>
+        public static bool SfxEnabled
+        {
+            get => SfxVolume > MuteEpsilon;
+            set => SfxVolume = value ? (SfxVolume > MuteEpsilon ? SfxVolume : 1f) : 0f;
+        }
+
+        /// <summary>True when music volume is above mute.</summary>
+        public static bool MusicEnabled
+        {
+            get => MusicVolume > MuteEpsilon;
+            set => MusicVolume = value ? (MusicVolume > MuteEpsilon ? MusicVolume : 1f) : 0f;
         }
 
         public static GameAudio Ensure()
@@ -61,6 +90,7 @@ namespace Yahtzee.Audio
             }
 
             Instance = this;
+            MigrateLegacyIfNeeded();
             _sfx = gameObject.AddComponent<AudioSource>();
             _sfx.playOnAwake = false;
             _sfx.spatialBlend = 0f;
@@ -68,7 +98,6 @@ namespace Yahtzee.Audio
             _music.playOnAwake = false;
             _music.loop = true;
             _music.spatialBlend = 0f;
-            _music.volume = 0.12f;
             ApplyMusicState();
         }
 
@@ -108,12 +137,30 @@ namespace Yahtzee.Audio
             Ensure().PlayBuilt("defeat", () => BuildTone(196f, 0.28f, true, 0.65f), 0.2f);
         }
 
+        private static void MigrateLegacyIfNeeded()
+        {
+            if (_migrated)
+                return;
+            _migrated = true;
+
+            if (!PlayerPrefs.HasKey(SfxVolumeKey) && PlayerPrefs.HasKey(SfxKey))
+                PlayerPrefs.SetFloat(SfxVolumeKey, PlayerPrefs.GetInt(SfxKey, 1) != 0 ? 1f : 0f);
+
+            if (!PlayerPrefs.HasKey(MusicVolumeKey) && PlayerPrefs.HasKey(MusicKey))
+                PlayerPrefs.SetFloat(MusicVolumeKey, PlayerPrefs.GetInt(MusicKey, 1) != 0 ? 1f : 0f);
+
+            PlayerPrefs.Save();
+        }
+
         private void ApplyMusicState()
         {
             if (_music == null)
                 return;
 
-            if (!MusicEnabled)
+            var volume = MusicVolume;
+            _music.volume = MusicBaseVolume * volume;
+
+            if (volume <= MuteEpsilon)
             {
                 _music.Stop();
                 return;
@@ -128,7 +175,8 @@ namespace Yahtzee.Audio
 
         private void PlayBuilt(string key, System.Func<AudioClip> builder, float volume)
         {
-            if (!SfxEnabled || _sfx == null)
+            var master = SfxVolume;
+            if (master <= MuteEpsilon || _sfx == null)
                 return;
 
             if (!_clips.TryGetValue(key, out var clip) || clip == null)
@@ -137,7 +185,7 @@ namespace Yahtzee.Audio
                 _clips[key] = clip;
             }
 
-            _sfx.PlayOneShot(clip, volume);
+            _sfx.PlayOneShot(clip, volume * master);
         }
 
         private static AudioClip BuildAmbientLoop()

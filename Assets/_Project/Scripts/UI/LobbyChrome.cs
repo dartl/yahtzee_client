@@ -24,7 +24,8 @@ namespace Yahtzee.UI
         public static readonly Color BorderMuted = Hex(0xD1D1D1);
         public static readonly Color Error = Hex(0xEF4444);
         public static readonly Color White = Color.white;
-        public static readonly Color SoftDepth = new Color(0f, 0f, 0f, 0.08f);
+        /// <summary>Figma hard shadow — e.g. Input 103:173 <c>0px 4px #0000000d</c>.</summary>
+        public static readonly Color SoftDepth = new Color(0f, 0f, 0f, 13f / 255f);
         public static readonly Color SoftDepthStrong = new Color(0f, 0f, 0f, 0.10f);
         public static readonly Color DimOverlay = new Color(0.08f, 0.09f, 0.12f, 0.45f);
         public static readonly Color LockRing = new Color(59f / 255f, 91f / 255f, 240f / 255f, 0.10f);
@@ -87,8 +88,17 @@ namespace Yahtzee.UI
                 {
                     if (sprites[i] == null)
                         continue;
-                    // Prefer non-square / tighter rects from PNG over SVG atlas.
-                    if (sprite == null || sprites[i].rect.width * sprites[i].rect.height < sprite.rect.width * sprite.rect.height)
+                    // UI Image needs a textured sprite. SVG imports often have a tight rect but no texture.
+                    var candidateHasTexture = sprites[i].texture != null;
+                    var currentHasTexture = sprite != null && sprite.texture != null;
+                    if (sprite == null || (candidateHasTexture && !currentHasTexture))
+                    {
+                        sprite = sprites[i];
+                        continue;
+                    }
+
+                    if (candidateHasTexture == currentHasTexture
+                        && sprites[i].rect.width * sprites[i].rect.height < sprite.rect.width * sprite.rect.height)
                         sprite = sprites[i];
                 }
             }
@@ -294,21 +304,34 @@ namespace Yahtzee.UI
 
         public static void AddHardDepth(Transform parent, Color color, float radiusFigma, int atlasW, int atlasH)
         {
-            var ledge = new GameObject("DepthLedge", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            var existing = parent.Find("DepthLedge");
+            var ledge = existing != null
+                ? existing.gameObject
+                : new GameObject("DepthLedge", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             ledge.layer = parent.gameObject.layer;
-            ledge.transform.SetParent(parent, false);
+            if (existing == null)
+                ledge.transform.SetParent(parent, false);
             ledge.transform.SetAsFirstSibling();
             var rt = ledge.GetComponent<RectTransform>();
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
             rt.offsetMin = new Vector2(0f, -UiFactory.FigmaPx(DepthPx));
             rt.offsetMax = Vector2.zero;
-            var img = ledge.GetComponent<Image>();
+            var img = ledge.GetComponent<Image>() ?? ledge.AddComponent<Image>();
             img.sprite = UiFactory.SolidSprite;
             img.color = color;
             img.raycastTarget = false;
-            ledge.GetComponent<LayoutElement>().ignoreLayout = true;
+            var le = ledge.GetComponent<LayoutElement>() ?? ledge.AddComponent<LayoutElement>();
+            le.ignoreLayout = true;
             ApplyRounded(ledge, radiusFigma, atlasW, atlasH);
+
+            // Inputs keep an opaque Face above SoftDepth (Figma 103:173 white fill).
+            var face = parent.Find("Face");
+            if (face != null)
+                face.SetSiblingIndex(1);
+            var textArea = parent.Find("Text Area");
+            if (textArea != null)
+                textArea.SetSiblingIndex(face != null ? 2 : 1);
         }
 
         public enum ShadowKind
@@ -823,12 +846,14 @@ namespace Yahtzee.UI
             le.flexibleWidth = 1f;
             le.flexibleHeight = 0f;
 
-            var bg = root.GetComponent<Image>();
-            bg.sprite = UiFactory.SolidSprite;
-            bg.color = faceColor;
-            bg.raycastTarget = true;
-            ApplyRounded(root, 16f, 335, Mathf.RoundToInt(heightFigma));
+            // Hit target stays nearly clear — opaque Face sits above SoftDepth (same stack as shadow buttons).
+            // If SoftDepth is a child over the root Image, the fill reads as gray/cream instead of Figma white.
+            var hit = root.GetComponent<Image>();
+            hit.sprite = UiFactory.SolidSprite;
+            hit.color = new Color(1f, 1f, 1f, 0.001f);
+            hit.raycastTarget = true;
 
+            var faceImg = EnsureFieldFace(root.transform, faceColor, heightFigma);
             var area = EnsureFieldTextArea(root.transform, leftPadFigma, rightPadFigma);
 
             var text = UiFactory.CreateFigmaLabel(
@@ -843,6 +868,7 @@ namespace Yahtzee.UI
             StretchFill(hint.rectTransform);
 
             var field = root.GetComponent<TMP_InputField>();
+            ApplyFieldFaceColors(field, faceImg, faceColor);
             ConfigureInputField(field, area.GetComponent<RectTransform>(), text, hint);
             return field;
         }
@@ -864,16 +890,23 @@ namespace Yahtzee.UI
             le.flexibleWidth = 1f;
             le.flexibleHeight = 0f;
 
-            var bg = root.GetComponent<Image>();
-            if (bg != null)
-                bg.color = faceColor;
-            ApplyRounded(root, 16f, 335, Mathf.RoundToInt(heightFigma));
+            var hit = root.GetComponent<Image>();
+            if (hit != null)
+            {
+                hit.sprite = UiFactory.SolidSprite;
+                hit.color = new Color(1f, 1f, 1f, 0.001f);
+                hit.raycastTarget = true;
+            }
+
+            var faceImg = EnsureFieldFace(root.transform, faceColor, heightFigma);
 
             // Prefab may have Text/Placeholder as direct children — move into a padded Text Area
             // so the caret lines up with the placeholder (viewport !== root).
             var text = root.transform.Find("Text Area/Text")?.GetComponent<TextMeshProUGUI>()
+                ?? root.transform.Find("Face/Text Area/Text")?.GetComponent<TextMeshProUGUI>()
                 ?? root.transform.Find("Text")?.GetComponent<TextMeshProUGUI>();
             var hint = root.transform.Find("Text Area/Placeholder")?.GetComponent<TextMeshProUGUI>()
+                ?? root.transform.Find("Face/Text Area/Placeholder")?.GetComponent<TextMeshProUGUI>()
                 ?? root.transform.Find("Placeholder")?.GetComponent<TextMeshProUGUI>();
             var area = EnsureFieldTextArea(root.transform, leftPadFigma, rightPadFigma);
             if (text != null && text.transform.parent != area)
@@ -891,7 +924,57 @@ namespace Yahtzee.UI
 
             var field = root.GetComponent<TMP_InputField>();
             if (field != null)
+            {
+                ApplyFieldFaceColors(field, faceImg, faceColor);
                 ConfigureInputField(field, area.GetComponent<RectTransform>(), text, hint);
+            }
+        }
+
+        /// <summary>
+        /// Opaque fill above SoftDepth. Draw order: DepthLedge → Face → Text Area.
+        /// </summary>
+        private static Image EnsureFieldFace(Transform root, Color faceColor, float heightFigma)
+        {
+            var existing = root.Find("Face");
+            var faceGo = existing != null
+                ? existing.gameObject
+                : new GameObject("Face", typeof(RectTransform), typeof(Image));
+            faceGo.layer = root.gameObject.layer;
+            if (existing == null)
+                faceGo.transform.SetParent(root, false);
+
+            UiFactory.Stretch(faceGo.GetComponent<RectTransform>());
+            var faceImg = faceGo.GetComponent<Image>() ?? faceGo.AddComponent<Image>();
+            faceImg.sprite = UiFactory.SolidSprite;
+            faceImg.color = faceColor;
+            faceImg.raycastTarget = false;
+            ApplyRounded(faceGo, 16f, 335, Mathf.RoundToInt(heightFigma));
+
+            var depth = root.Find("DepthLedge");
+            if (depth != null)
+                faceGo.transform.SetSiblingIndex(depth.GetSiblingIndex() + 1);
+            else
+                faceGo.transform.SetAsFirstSibling();
+
+            return faceImg;
+        }
+
+        private static void ApplyFieldFaceColors(TMP_InputField field, Image face, Color faceColor)
+        {
+            if (face != null)
+                face.color = faceColor;
+            if (field == null)
+                return;
+            // ColorTint multiplies graphic color each frame — lock the face to the intended fill.
+            field.transition = Selectable.Transition.None;
+            field.targetGraphic = face;
+            var colors = field.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = Color.white;
+            colors.pressedColor = Color.white;
+            colors.selectedColor = Color.white;
+            colors.disabledColor = new Color(1f, 1f, 1f, 0.5f);
+            field.colors = colors;
         }
 
         private static Transform EnsureFieldTextArea(Transform root, float leftPadFigma, float rightPadFigma)
@@ -904,10 +987,13 @@ namespace Yahtzee.UI
             if (existing == null)
                 areaGo.transform.SetParent(root, false);
 
-            // Keep DepthLedge (if any) behind the text area.
+            // DepthLedge → Face → Text Area (SoftDepth must stay behind the opaque white Face).
+            var face = root.Find("Face");
             var depth = root.Find("DepthLedge");
-            if (depth != null)
-                areaGo.transform.SetSiblingIndex(Mathf.Min(root.childCount - 1, depth.GetSiblingIndex() + 1));
+            if (face != null)
+                areaGo.transform.SetSiblingIndex(face.GetSiblingIndex() + 1);
+            else if (depth != null)
+                areaGo.transform.SetSiblingIndex(depth.GetSiblingIndex() + 1);
 
             var rt = areaGo.GetComponent<RectTransform>();
             UiFactory.Stretch(rt);

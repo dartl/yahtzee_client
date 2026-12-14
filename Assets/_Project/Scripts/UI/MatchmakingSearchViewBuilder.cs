@@ -84,6 +84,13 @@ namespace Yahtzee.UI
             var tip = root.Find("Column/Footer/TipCard");
             if (tip == null || tip.GetComponent<ContentSizeFitter>() != null)
                 return false;
+            // Figma 97:192 — rounded fill, 1px border, circular info badge.
+            if (tip.Find("Border") == null || tip.Find("Fill") == null || tip.GetComponent<Outline>() != null)
+                return false;
+            var info = tip.Find("Margin/Info");
+            var infoImg = info != null ? info.GetComponent<Image>() : null;
+            if (infoImg == null || infoImg.type != Image.Type.Simple || info.GetComponent<UiRoundedImage>() != null)
+                return false;
 
             // Radar sits between title and timer/body (not nested under Searching).
             var radar = root.Find("Column/Center/RadarSearching");
@@ -582,6 +589,12 @@ namespace Yahtzee.UI
             var eta = BuildPillBadge(root.transform, "EtaBadge", 36f, 20, 8, 8);
             var etaImg = eta.GetComponent<Image>();
             etaImg.color = new Color(1f, 1f, 1f, 0.65f);
+            // Sliced capsule fills the label width. Full-pill + preserveAspect shrinks the fill.
+            var etaRound = eta.GetComponent<UiRoundedImage>();
+            if (etaRound != null)
+                etaRound.ForceFullPill = false;
+            etaImg.type = Image.Type.Sliced;
+            etaImg.preserveAspect = false;
 
             var clock = new GameObject("Clock", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             clock.layer = eta.layer;
@@ -750,6 +763,39 @@ namespace Yahtzee.UI
         /// True disc. Avoid UiRoundedImage/Sliced — a wide pill atlas or 9-slice full-pill
         /// reads as a rounded square on square rects. Simple + square circle sprite = real circle.
         /// </summary>
+        private static GameObject CreateTipChrome(Transform parent, string name, Color color, float designRadius, float inset)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            var le = go.GetComponent<LayoutElement>();
+            le.ignoreLayout = true;
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(inset, inset);
+            rt.offsetMax = new Vector2(-inset, -inset);
+            var img = go.GetComponent<Image>();
+            img.sprite = UiFactory.SolidSprite;
+            img.color = color;
+            img.raycastTarget = false;
+            RoundTipChrome(go, PxF(designRadius));
+            return go;
+        }
+
+        /// <summary>
+        /// Tip corners must render at the Figma radius. The shared sliced atlas is
+        /// supersampled, and the current pixels-per-unit multiplier draws that radius short.
+        /// </summary>
+        private static void RoundTipChrome(GameObject target, float canvasRadius)
+        {
+            const float supersample = 8f;
+            const float pixelsPerUnit = 100f;
+            var configured = canvasRadius * pixelsPerUnit / (supersample * supersample);
+            var atlasH = Mathf.Max(180, Mathf.CeilToInt(configured * 2f) + 8);
+            UiFactory.EnsureRoundedImage(target).Configure(configured, 400, atlasH, false);
+        }
+
         private static void RoundCircle(GameObject target, float designDiameter)
         {
             var existing = target.GetComponent<UiRoundedImage>();
@@ -793,16 +839,23 @@ namespace Yahtzee.UI
 
             var cardImg = card.GetComponent<Image>();
             cardImg.sprite = UiFactory.SolidSprite;
-            cardImg.color = TipBg;
+            cardImg.color = Color.clear;
             cardImg.raycastTarget = false;
-            RoundRect(card, 24f, 90f);
 
-            var outline = card.AddComponent<Outline>();
-            outline.effectColor = TipBorder;
-            outline.effectDistance = new Vector2(1f, -1f);
+            // Figma 97:192 — 1px #d9e3ff stroke around a 24px rounded #e9eeff fill.
+            // A sliced border rect keeps the stroke on the corner; Outline does not.
+            var borderPx = Mathf.Max(1f, PxF(1f));
+            var border = CreateTipChrome(card.transform, "Border", TipBorder, 24f, 0f);
+            var fill = CreateTipChrome(card.transform, "Fill", TipBg, 23f, borderPx);
+            border.transform.SetAsFirstSibling();
+            fill.transform.SetSiblingIndex(1);
 
             var layout = card.GetComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(Px(16), Px(16), Px(16), Px(16));
+            layout.padding = new RectOffset(
+                Px(16),
+                Mathf.RoundToInt(PxF(16f) + PxF(10.25f)),
+                Px(16),
+                Px(16));
             layout.spacing = Px(16);
             layout.childAlignment = TextAnchor.UpperLeft;
             layout.childControlWidth = true;
@@ -810,19 +863,39 @@ namespace Yahtzee.UI
             layout.childForceExpandWidth = false;
             layout.childForceExpandHeight = false;
 
+            // Figma margin pt-2 above the 24px badge.
+            var margin = new GameObject(
+                "Margin",
+                typeof(RectTransform),
+                typeof(VerticalLayoutGroup),
+                typeof(LayoutElement));
+            margin.layer = card.layer;
+            margin.transform.SetParent(card.transform, false);
+            var marginLayout = margin.GetComponent<VerticalLayoutGroup>();
+            marginLayout.padding = new RectOffset(0, 0, Px(2), 0);
+            marginLayout.spacing = 0f;
+            marginLayout.childAlignment = TextAnchor.UpperCenter;
+            marginLayout.childControlWidth = true;
+            marginLayout.childControlHeight = true;
+            marginLayout.childForceExpandWidth = false;
+            marginLayout.childForceExpandHeight = false;
+            var marginLe = margin.GetComponent<LayoutElement>();
+            marginLe.preferredWidth = Px(24);
+            marginLe.minWidth = marginLe.preferredWidth;
+            marginLe.flexibleWidth = 0f;
+
             var info = new GameObject("Info", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             info.layer = card.layer;
-            info.transform.SetParent(card.transform, false);
+            info.transform.SetParent(margin.transform, false);
             var infoLe = info.GetComponent<LayoutElement>();
             infoLe.preferredWidth = Px(24);
             infoLe.preferredHeight = Px(24);
             infoLe.minWidth = infoLe.preferredWidth;
             infoLe.minHeight = infoLe.preferredHeight;
             var infoImg = info.GetComponent<Image>();
-            infoImg.sprite = UiFactory.SolidSprite;
             infoImg.color = AccentBlue;
             infoImg.raycastTarget = false;
-            RoundPill(info, 24f);
+            RoundCircle(info, 24f);
 
             var iIcon = new GameObject("I", typeof(RectTransform), typeof(Image));
             iIcon.layer = info.layer;
@@ -830,11 +903,16 @@ namespace Yahtzee.UI
             var iRt = iIcon.GetComponent<RectTransform>();
             iRt.anchorMin = new Vector2(0.5f, 0.5f);
             iRt.anchorMax = new Vector2(0.5f, 0.5f);
-            iRt.sizeDelta = new Vector2(Px(10), Px(14));
             var iImg = iIcon.GetComponent<Image>();
-            iImg.sprite = LoadSprite("UI/Game/Icons/info")
-                ?? LoadSprite("UI/Matchmaking/icon_info_i")
+            iImg.sprite = LoadSprite("UI/Matchmaking/icon_info_i")
+                ?? LoadSprite("UI/Game/Icons/info")
                 ?? UiFactory.SolidSprite;
+            // The PNG is a 32px square; the white mark itself is 17px tall.
+            // Scale the square so that mark matches the Figma 10px glyph.
+            var glyphSide = PxF(10f);
+            if (iImg.sprite != null && iImg.sprite.name.IndexOf("icon_info_i", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                glyphSide = PxF(10f) * 32f / 17f;
+            iRt.sizeDelta = new Vector2(glyphSide, glyphSide);
             iImg.preserveAspect = true;
             iImg.color = Color.white;
             iImg.raycastTarget = false;
@@ -878,7 +956,7 @@ namespace Yahtzee.UI
             var padX = layout.padding.left + layout.padding.right;
             var gap = layout.spacing;
             var iconW = Px(24);
-            var iconH = Px(24);
+            var iconH = Px(26);
 
             var cardRt = tipCard.transform as RectTransform;
             var width = cardRt != null ? cardRt.rect.width : 0f;

@@ -29,6 +29,9 @@ namespace Yahtzee.UI
             UiFactory.ApplyOpaqueMenuBackground(rect);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
+            if (NeedsLocaleRefresh)
+                _built = false;
+
             if (!_built)
             {
                 Rebuild();
@@ -87,6 +90,7 @@ namespace Yahtzee.UI
             back.onClick.AddListener(ReturnToOnline);
 
             UiFactory.FinalizeMenuForm(scroll);
+            MarkBuiltLocale();
         }
 
         private async System.Threading.Tasks.Task RefreshList()

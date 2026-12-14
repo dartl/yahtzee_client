@@ -123,20 +123,14 @@ namespace Yahtzee.UI
                     }
                 }
 
-                if (card.Badge != null)
-                {
-                    card.Badge.sprite = UiFactory.PillSprite;
-                    card.Badge.type = Image.Type.Sliced;
-                    card.Badge.color = isTurn ? TurnAccent : BadgeIdleFace;
-                    UiFactory.EnsureRoundedImage(card.Badge.gameObject).Configure(12f, 48, 24, fullPill: true);
-                }
-
                 card.Score.text = slot.Score.ToString();
                 card.Score.color = isTurn ? Color.white : BadgeIdleText;
                 card.Score.fontStyle = FontStyles.Normal;
                 card.Score.fontWeight = FontWeight.Regular;
                 card.Score.enableAutoSizing = false;
                 card.Score.fontSize = 13f;
+                card.Score.alignment = TextAlignmentOptions.Center;
+                StyleScoreBadge(card, isTurn);
             }
 
             var scrollMode = _visibleCount > 2;
@@ -194,9 +188,9 @@ namespace Yahtzee.UI
             {
                 card.Element.minWidth = 0f;
                 card.Element.preferredWidth = -1f;
-                card.Element.flexibleWidth = _visibleCount == 2
-                    ? (visibleOrder == 0 ? 1.5f : 1f)
-                    : 1f;
+                // Figma Header 25:5 is two equal columns, gap 8. A wider first seat
+                // made the active chip a long slab and the idle one a stub.
+                card.Element.flexibleWidth = 1f;
                 if (card.NameLe != null)
                 {
                     card.NameLe.minWidth = 0f;
@@ -283,24 +277,66 @@ namespace Yahtzee.UI
 
         private static void ApplyChipChrome(Card card, bool isTurn)
         {
+            // Figma 25:7 is a 1px pill ring (shadow 0 0 0 1px #3557F240), not a
+            // rectangular Outline. The root shows that ring; the face is the fill.
             if (card.Background != null)
             {
-                card.Background.sprite = UiFactory.PillSprite;
-                card.Background.type = Image.Type.Sliced;
-                card.Background.color = isTurn ? ActiveChip : IdleChip;
-                UiFactory.EnsureRoundedImage(card.Background.gameObject).Configure(18f, 160, 36, fullPill: true);
+                StyleChipPlate(card.Background, 36f);
+                card.Background.color = isTurn ? ActiveRing : IdleChip;
             }
 
-            if (card.Ring == null && card.Background != null)
-                card.Ring = card.Background.GetComponent<Outline>() ?? card.Background.gameObject.AddComponent<Outline>();
+            if (card.Face != null)
+            {
+                var inset = isTurn ? 1f : 0f;
+                var faceRect = card.Face.rectTransform;
+                faceRect.offsetMin = new Vector2(inset, inset);
+                faceRect.offsetMax = new Vector2(-inset, -inset);
+                StyleChipPlate(card.Face, 36f - inset * 2f);
+                card.Face.color = isTurn ? ActiveChip : IdleChip;
+            }
 
             if (card.Ring != null)
+                card.Ring.enabled = false;
+        }
+
+        private static void StyleScoreBadge(Card card, bool isTurn)
+        {
+            if (card?.Badge == null)
+                return;
+
+            card.Badge.color = isTurn ? TurnAccent : BadgeIdleFace;
+            var plate = UiFactory.EnsureRoundedImage(card.Badge.gameObject);
+            // 9-slice keeps a true semicircle on each end. Stretching a pill sprite
+            // flattens those caps into a cut oval.
+            plate.Configure(12f, 48, 24, fullPill: false);
+            plate.SetStretchToRect(false);
+
+            var element = card.Badge.GetComponent<LayoutElement>();
+            if (element == null)
+                return;
+
+            var textWidth = 10f;
+            if (card.Score != null)
             {
-                card.Ring.effectColor = ActiveRing;
-                card.Ring.effectDistance = new Vector2(1f, -1f);
-                card.Ring.useGraphicAlpha = true;
-                card.Ring.enabled = isTurn;
+                card.Score.ForceMeshUpdate();
+                textWidth = Mathf.Max(10f, card.Score.preferredWidth);
             }
+
+            var width = Mathf.Max(26f, textWidth + 16f);
+            element.minWidth = width;
+            element.preferredWidth = width;
+            element.minHeight = 24f;
+            element.preferredHeight = 24f;
+            element.flexibleWidth = 0f;
+            element.flexibleHeight = 0f;
+        }
+
+        private static void StyleChipPlate(Image image, float height)
+        {
+            var radius = Mathf.Max(1f, height * 0.5f);
+            var plate = UiFactory.EnsureRoundedImage(image.gameObject);
+            plate.Configure(radius, Mathf.CeilToInt(height * 2f), Mathf.CeilToInt(height), fullPill: false);
+            plate.SetStretchToRect(false);
         }
 
         private static void PlaceLocalFirst(PlayerScoreSlot[] slots)
@@ -354,6 +390,7 @@ namespace Yahtzee.UI
                         || _cards[index].Dot == null
                         || _cards[index].ClockIcon == null
                         || _cards[index].Badge == null
+                        || _cards[index].Face == null
                         || _cards[index].Ring == null)
                     {
                         needsBuild = true;
@@ -451,16 +488,28 @@ namespace Yahtzee.UI
             root.transform.SetParent(parent, false);
 
             var background = root.GetComponent<Image>();
-            background.sprite = UiFactory.PillSprite;
-            background.type = Image.Type.Sliced;
             background.color = IdleChip;
             background.raycastTarget = false;
-            UiFactory.EnsureRoundedImage(root).Configure(18f, 160, 36, fullPill: true);
+            UiFactory.EnsureRoundedImage(root).Configure(18f, 72, 36, fullPill: false);
 
             var ring = root.GetComponent<Outline>();
-            ring.effectColor = ActiveRing;
-            ring.effectDistance = new Vector2(1f, -1f);
             ring.enabled = false;
+
+            var faceGo = new GameObject("Face", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            faceGo.layer = gameObject.layer;
+            faceGo.transform.SetParent(root.transform, false);
+            var face = faceGo.GetComponent<Image>();
+            face.raycastTarget = false;
+            face.color = IdleChip;
+            StyleChipPlate(face, 36f);
+            var faceLe = faceGo.GetComponent<LayoutElement>();
+            faceLe.ignoreLayout = true;
+            var faceRect = face.rectTransform;
+            faceRect.anchorMin = Vector2.zero;
+            faceRect.anchorMax = Vector2.one;
+            faceRect.offsetMin = Vector2.zero;
+            faceRect.offsetMax = Vector2.zero;
+            faceRect.pivot = new Vector2(0.5f, 0.5f);
 
             var row = root.GetComponent<HorizontalLayoutGroup>();
             row.padding = new RectOffset(12, 6, 0, 0);
@@ -545,17 +594,17 @@ namespace Yahtzee.UI
             badgeGo.layer = gameObject.layer;
             badgeGo.transform.SetParent(root.transform, false);
             var badge = badgeGo.GetComponent<Image>();
-            badge.sprite = UiFactory.PillSprite;
-            badge.type = Image.Type.Sliced;
             badge.color = BadgeIdleFace;
             badge.raycastTarget = false;
-            UiFactory.EnsureRoundedImage(badgeGo).Configure(12f, 48, 24, fullPill: true);
+            UiFactory.EnsureRoundedImage(badgeGo).Configure(12f, 48, 24, fullPill: false);
             var badgeLe = badgeGo.GetComponent<LayoutElement>();
-            badgeLe.minWidth = 28f;
-            badgeLe.preferredWidth = 32f;
+            // Figma 128:274 — 24px pill inside the 36px chip, not stretched to the chip.
+            badgeLe.minWidth = 26f;
+            badgeLe.preferredWidth = 26f;
             badgeLe.minHeight = 24f;
             badgeLe.preferredHeight = 24f;
             badgeLe.flexibleWidth = 0f;
+            badgeLe.flexibleHeight = 0f;
 
             var score = UiFactory.CreateFigmaLabel(
                 badgeGo.transform,
@@ -565,16 +614,20 @@ namespace Yahtzee.UI
                 FontWeight.Regular,
                 BadgeIdleText,
                 TextAlignmentOptions.Center);
+            score.fontSize = 13f;
+            score.alignment = TextAlignmentOptions.Center;
             var scoreRect = score.rectTransform;
             scoreRect.anchorMin = Vector2.zero;
             scoreRect.anchorMax = Vector2.one;
-            scoreRect.offsetMin = Vector2.zero;
-            scoreRect.offsetMax = Vector2.zero;
+            // px 8, pt 1.25, pb 2.75 — digits sit inside the pill, not on its caps.
+            scoreRect.offsetMin = new Vector2(8f, 2.75f);
+            scoreRect.offsetMax = new Vector2(-8f, -1.25f);
 
             return new Card
             {
                 Root = root,
                 Background = background,
+                Face = face,
                 Ring = ring,
                 Dot = dot,
                 Name = name,
@@ -602,6 +655,7 @@ namespace Yahtzee.UI
         {
             public GameObject Root;
             public Image Background;
+            public Image Face;
             public Outline Ring;
             public Image Dot;
             public TextMeshProUGUI Name;

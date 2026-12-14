@@ -9,8 +9,8 @@ namespace Yahtzee.Core
     public sealed class DicePhysicsController : MonoBehaviour
     {
         private const float FaceOffset = 0.51f;
-        public const float DiceWorldScale = 0.2125f; // 0.25 * 0.85 — 15% smaller
-        public const float HeldDiceWorldScale = 0.168f;
+        public const float DiceWorldScale = 0.19125f; // 0.2125 * 0.9 — 10% smaller so dice drop into the tray
+        public const float HeldDiceWorldScale = 0.1512f;
         private const float MaxSimSeconds = 3.2f;
         private const float SimStep = 0.02f;
         private const float PlaybackStepCap = 0.02f;

@@ -55,6 +55,8 @@ namespace Yahtzee.UI
         public override void Show()
         {
             base.Show();
+            if (NeedsLocaleRefresh)
+                ClearInterface();
             EnsureInterface();
             if (_openWaitingOnShow && _waitingMatch != null)
             {
@@ -871,12 +873,13 @@ namespace Yahtzee.UI
             searchWrapLe.minHeight = searchHeight;
             searchWrapLe.flexibleHeight = 0f;
             searchInputField = LobbyChrome.CreateField(
-                searchWrap.transform, "Search", GameText.Get("ui.lobby.search_placeholder"), 56f, LobbyChrome.FieldBg, 48f, 16f);
+                searchWrap.transform, "Search", GameText.Get("ui.lobby.search_placeholder"), 56f, LobbyChrome.White, 48f, 16f);
             Stretch(searchInputField.GetComponent<RectTransform>());
             var searchFieldLe = searchInputField.GetComponent<LayoutElement>() ?? searchInputField.gameObject.AddComponent<LayoutElement>();
             searchFieldLe.preferredHeight = searchHeight;
             searchFieldLe.minHeight = searchHeight;
             searchFieldLe.flexibleHeight = 0f;
+            LobbyChrome.AddHardDepth(searchInputField.transform, LobbyChrome.SoftDepth, 16f, 335, 56);
             // Match Figma vertical padding feel (py-17) for placeholder/text.
             var textPadY = UiFactory.FigmaPx(17f);
             if (searchInputField.textComponent != null)
@@ -1041,6 +1044,7 @@ namespace Yahtzee.UI
 
             BuildPasswordPanel();
             BuildWaitingPanel();
+            MarkBuiltLocale();
         }
 
         public static GameObject BuildPasswordCardForBake(Transform parent)
@@ -1211,8 +1215,9 @@ namespace Yahtzee.UI
             fieldWrap.transform.SetParent(fieldBlock.transform, false);
             fieldWrap.GetComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(56f);
             var passwordField = LobbyChrome.CreateField(
-                fieldWrap.transform, "RoomPassword", GameText.Get("ui.common.password"), 56f, LobbyChrome.FieldBg, 20f, 48f);
+                fieldWrap.transform, "RoomPassword", GameText.Get("ui.common.password"), 56f, LobbyChrome.White, 20f, 48f);
             Stretch(passwordField.GetComponent<RectTransform>());
+            LobbyChrome.AddHardDepth(passwordField.transform, LobbyChrome.SoftDepth, 16f, 335, 56);
             passwordField.contentType = TMP_InputField.ContentType.Password;
 
             var eyeBtn = new GameObject("Eye", typeof(RectTransform), typeof(Image), typeof(Button));

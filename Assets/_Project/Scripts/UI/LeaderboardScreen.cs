@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using Yahtzee.Core;
 using Yahtzee.Localization;
 using Yahtzee.Network;
 
@@ -16,8 +15,6 @@ namespace Yahtzee.UI
         public override ScreenType Type => ScreenType.Leaderboard;
 
         private const int MaxRows = 100;
-        private static readonly Color RowColor = new Color(0.1f, 0.16f, 0.13f, 0.95f);
-        private static readonly Color SelfColor = new Color(0.16f, 0.32f, 0.24f, 1f);
 
         [SerializeField] private Button tabMmrButton;
         [SerializeField] private Button tabTournamentButton;
@@ -29,19 +26,22 @@ namespace Yahtzee.UI
         [SerializeField] private TextMeshProUGUI myRankText;
         [SerializeField] private TextMeshProUGUI myNicknameText;
         [SerializeField] private TextMeshProUGUI myValueText;
+        [SerializeField] private TextMeshProUGUI myPlaceCaption;
 
         private readonly List<GameObject> _rowPool = new List<GameObject>();
-        private RectTransform _scrollRoot;
-        private Text _statusLabel;
+        private TextMeshProUGUI _statusLabel;
+        private TextMeshProUGUI _tabMmrLabel;
+        private TextMeshProUGUI _tabTournamentLabel;
         private int _usedRows;
         private int _requestId;
         private bool _showingMmr = true;
         private bool _built;
-        private bool _wired;
 
         public override void Show()
         {
             base.Show();
+            if (NeedsLocaleRefresh)
+                _built = false;
             EnsureInterface();
             _showingMmr = true;
             ApplyTabColors();
@@ -54,10 +54,7 @@ namespace Yahtzee.UI
             if (_built && entriesContainer != null && myStatsPanel != null)
                 return;
 
-            var rect = (RectTransform)transform;
-            ApplyOpaqueMenuBackground(rect);
-            BuildInterface();
-            ApplyOpaqueMenuBackground(rect);
+            EnsureInterface();
         }
 
         public override void Hide(bool sanitizeRegistry = true)
@@ -79,83 +76,203 @@ namespace Yahtzee.UI
         private void EnsureInterface()
         {
             var rect = (RectTransform)transform;
-            UiFactory.EnsureScreenFillsCanvas(rect);
-            ApplyOpaqueMenuBackground(rect);
+            LeaderboardChrome.PaintPage(transform);
             if (_built && entriesContainer != null && myStatsPanel != null && rect.rect.width >= 200f)
+            {
+                // Prewarm can keep an old SelfCard whose atlas clamped TL≈TR — heal on show.
+                LeaderboardChrome.RefreshSelfCardCorners(myStatsPanel);
                 return;
+            }
 
             BuildInterface();
-            ApplyOpaqueMenuBackground(rect);
-        }
-
-        private static void ApplyOpaqueMenuBackground(RectTransform screen)
-        {
-            UiFactory.ApplyOpaqueMenuBackground(screen);
+            LeaderboardChrome.PaintPage(transform);
         }
 
         private void BuildInterface()
         {
-            var root = new GameObject("LeaderboardRoot", typeof(RectTransform));
+            for (var i = transform.childCount - 1; i >= 0; i--)
+            {
+                var child = transform.GetChild(i);
+                if (child == null || child.name != "LeaderboardRoot")
+                    continue;
+                if (Application.isPlaying)
+                    Destroy(child.gameObject);
+                else
+                    DestroyImmediate(child.gameObject);
+            }
+
+            _rowPool.Clear();
+            _usedRows = 0;
+
+            var root = new GameObject(
+                "LeaderboardRoot",
+                typeof(RectTransform),
+                typeof(VerticalLayoutGroup));
             root.layer = gameObject.layer;
             root.transform.SetParent(transform, false);
             UiFactory.Stretch(root.GetComponent<RectTransform>());
+            var rootLayout = root.GetComponent<VerticalLayoutGroup>();
+            rootLayout.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(40f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
+            rootLayout.spacing = UiFactory.FigmaPx(24f);
+            rootLayout.childAlignment = TextAnchor.UpperCenter;
+            rootLayout.childControlWidth = true;
+            rootLayout.childControlHeight = true;
+            rootLayout.childForceExpandWidth = true;
+            rootLayout.childForceExpandHeight = false;
 
-            var title = UiFactory.CreateLabel(root.transform, "Title", GameText.Get("ui.mode_hub.leaders"), 48, TextAnchor.MiddleCenter);
-            UiFactory.Place(title.rectTransform, 0.08f, 0.92f, 0.92f, 0.985f);
+            var title = UiFactory.CreateFigmaLabel(
+                root.transform,
+                "Title",
+                GameText.Get("ui.mode_hub.leaders"),
+                36f,
+                LobbyChrome.ExtraBold,
+                LeaderboardChrome.Title,
+                TextAlignmentOptions.Center);
+            var titleLe = title.gameObject.AddComponent<LayoutElement>();
+            titleLe.preferredHeight = UiFactory.FigmaPx(45f);
+            titleLe.flexibleWidth = 1f;
 
-            tabMmrButton = UiFactory.CreatePrimaryButton(root.transform, GameText.Get("ui.menu.rating"));
-            UiFactory.Place(tabMmrButton.GetComponent<RectTransform>(), 0.08f, 0.835f, 0.48f, 0.91f);
-            tabTournamentButton = UiFactory.CreateButton(root.transform, GameText.Get("ui.mode_hub.tournament_title"));
-            UiFactory.Place(tabTournamentButton.GetComponent<RectTransform>(), 0.52f, 0.835f, 0.92f, 0.91f);
+            var tabs = new GameObject("Tabs", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            tabs.layer = gameObject.layer;
+            tabs.transform.SetParent(root.transform, false);
+            var tabsLe = tabs.GetComponent<LayoutElement>();
+            // Reserve SoftDepth under the face; do not stretch faces taller than TabHeight.
+            tabsLe.preferredHeight = UiFactory.FigmaPx(LeaderboardChrome.TabHeight + LobbyChrome.DepthPx);
+            tabsLe.minHeight = tabsLe.preferredHeight;
+            tabsLe.flexibleWidth = 1f;
+            var tabsLayout = tabs.GetComponent<HorizontalLayoutGroup>();
+            tabsLayout.padding = new RectOffset(0, 0, 0, Mathf.RoundToInt(UiFactory.FigmaPx(LobbyChrome.DepthPx)));
+            tabsLayout.spacing = UiFactory.FigmaPx(16f);
+            tabsLayout.childAlignment = TextAnchor.UpperCenter;
+            tabsLayout.childControlWidth = true;
+            tabsLayout.childControlHeight = true;
+            tabsLayout.childForceExpandWidth = true;
+            tabsLayout.childForceExpandHeight = false;
 
-            dailyMatchesLimitText = UiFactory.CreateAutoLabel(
+            tabMmrButton = LobbyChrome.CreateShadowButton(
+                tabs.transform,
+                "TabMmr",
+                LobbyChrome.ShadowKind.Primary,
+                LeaderboardChrome.TabHeight,
+                LeaderboardChrome.TabRadius,
+                ShowMmrTab);
+            LockTabHeight(tabMmrButton);
+            LobbyChrome.SetButtonCaption(
+                tabMmrButton,
+                GameText.Get("ui.menu.rating"),
+                18f,
+                FontWeight.Bold,
+                Color.white);
+            _tabMmrLabel = EnsureTabLabel(tabMmrButton);
+
+            tabTournamentButton = LobbyChrome.CreateShadowButton(
+                tabs.transform,
+                "TabTournament",
+                LobbyChrome.ShadowKind.Neutral,
+                LeaderboardChrome.TabHeight,
+                LeaderboardChrome.TabRadius,
+                ShowTournamentTab);
+            LockTabHeight(tabTournamentButton);
+            LobbyChrome.SetButtonCaption(
+                tabTournamentButton,
+                GameText.Get("ui.mode_hub.tournament_title"),
+                18f,
+                FontWeight.Bold,
+                LobbyChrome.TextDark);
+            _tabTournamentLabel = EnsureTabLabel(tabTournamentButton);
+
+            dailyMatchesLimitText = UiFactory.CreateFigmaLabel(
                 root.transform,
                 "DailyLimit",
-                GameText.Format("ui.leaderboard.daily_limit", 3, 3),
+                string.Empty,
+                12f,
+                FontWeight.Medium,
+                LobbyChrome.TextHint,
                 TextAlignmentOptions.Center);
-            UiFactory.Place(dailyMatchesLimitText.rectTransform, 0.08f, 0.775f, 0.92f, 0.83f);
+            var dailyLe = dailyMatchesLimitText.gameObject.AddComponent<LayoutElement>();
+            dailyLe.preferredHeight = UiFactory.FigmaPx(18f);
             dailyMatchesLimitText.gameObject.SetActive(false);
 
-            _scrollRoot = CreateScroll(root.transform, out var content);
-            UiFactory.Place(_scrollRoot, 0.06f, 0.22f, 0.94f, 0.765f);
+            var listCard = new GameObject(
+                "ListCard",
+                typeof(RectTransform),
+                typeof(Image),
+                typeof(LayoutElement),
+                typeof(Shadow));
+            listCard.layer = gameObject.layer;
+            listCard.transform.SetParent(root.transform, false);
+            var listLe = listCard.GetComponent<LayoutElement>();
+            listLe.flexibleHeight = 1f;
+            listLe.minHeight = UiFactory.FigmaPx(220f);
+            listLe.flexibleWidth = 1f;
+            var listImg = listCard.GetComponent<Image>();
+            listImg.sprite = UiFactory.SolidSprite;
+            listImg.color = Color.white;
+            listImg.raycastTarget = true;
+            LobbyChrome.ApplyRounded(listCard, LeaderboardChrome.ListRadius, 335, 420);
+            var listShadow = listCard.GetComponent<Shadow>();
+            listShadow.effectColor = LeaderboardChrome.ListCardShadow;
+            listShadow.effectDistance = new Vector2(0f, -UiFactory.FigmaPx(8f));
+            listShadow.useGraphicAlpha = true;
+
+            var scroll = CreateScroll(listCard.transform, out var content);
+            UiFactory.Stretch(scroll);
             entriesContainer = content;
-            var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.spacing = 8f;
-            layout.padding = new RectOffset(8, 8, 8, 8);
-            layout.childAlignment = TextAnchor.UpperCenter;
-            layout.childControlWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-            var fitter = content.gameObject.AddComponent<ContentSizeFitter>();
+            var contentLayout = content.gameObject.GetComponent<VerticalLayoutGroup>()
+                ?? content.gameObject.AddComponent<VerticalLayoutGroup>();
+            contentLayout.spacing = 0f;
+            contentLayout.padding = new RectOffset(0, 0, 0, 0);
+            contentLayout.childAlignment = TextAnchor.UpperCenter;
+            contentLayout.childControlWidth = true;
+            contentLayout.childControlHeight = true;
+            contentLayout.childForceExpandWidth = true;
+            contentLayout.childForceExpandHeight = false;
+            var fitter = content.gameObject.GetComponent<ContentSizeFitter>()
+                ?? content.gameObject.AddComponent<ContentSizeFitter>();
             fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            entryRowPrefab = BuildRowTemplate();
-            entryRowPrefab.transform.SetParent(transform, false);
+            entryRowPrefab = LeaderboardChrome.CreateEntryRow(transform);
+            entryRowPrefab.name = "EntryRowTemplate";
             entryRowPrefab.SetActive(false);
 
-            _statusLabel = UiFactory.CreateLabel(root.transform, "Status", GameText.Get("ui.common.loading"), 28, TextAnchor.MiddleCenter);
-            UiFactory.Place(_statusLabel.rectTransform, 0.1f, 0.42f, 0.9f, 0.54f);
+            _statusLabel = UiFactory.CreateFigmaLabel(
+                listCard.transform,
+                "Status",
+                GameText.Get("ui.common.loading"),
+                16f,
+                FontWeight.Bold,
+                LobbyChrome.TextMuted,
+                TextAlignmentOptions.Center);
+            var statusRt = _statusLabel.rectTransform;
+            statusRt.anchorMin = new Vector2(0.1f, 0.4f);
+            statusRt.anchorMax = new Vector2(0.9f, 0.6f);
+            statusRt.offsetMin = Vector2.zero;
+            statusRt.offsetMax = Vector2.zero;
             _statusLabel.raycastTarget = false;
 
-            myStatsPanel = new GameObject("MyStats", typeof(RectTransform), typeof(Image));
-            myStatsPanel.layer = gameObject.layer;
-            myStatsPanel.transform.SetParent(root.transform, false);
-            myStatsPanel.GetComponent<Image>().color = SelfColor;
-            UiFactory.Place(myStatsPanel.GetComponent<RectTransform>(), 0.06f, 0.115f, 0.94f, 0.21f);
-            myRankText = UiFactory.CreateAutoLabel(myStatsPanel.transform, "myRankText", "—", TextAlignmentOptions.Center);
-            UiFactory.Place(myRankText.rectTransform, 0.01f, 0.1f, 0.16f, 0.9f);
-            myNicknameText = UiFactory.CreateAutoLabel(myStatsPanel.transform, "myNicknameText", GameText.Get("ui.common.you"), TextAlignmentOptions.MidlineLeft);
-            UiFactory.Place(myNicknameText.rectTransform, 0.16f, 0.1f, 0.7f, 0.9f);
-            myValueText = UiFactory.CreateAutoLabel(myStatsPanel.transform, "myValueText", "—", TextAlignmentOptions.MidlineRight);
-            UiFactory.Place(myValueText.rectTransform, 0.7f, 0.1f, 0.98f, 0.9f);
+            myStatsPanel = LeaderboardChrome.CreateSelfCard(root.transform);
+            myPlaceCaption = LeaderboardChrome.FindLabel(myStatsPanel.transform, "myPlaceCaption");
+            if (myPlaceCaption != null)
+                myPlaceCaption.text = GameText.Get("ui.leaderboard.your_place");
+            myRankText = LeaderboardChrome.FindLabel(myStatsPanel.transform, "myRankText");
+            myNicknameText = LeaderboardChrome.FindLabel(myStatsPanel.transform, "myNicknameText");
+            myValueText = LeaderboardChrome.FindLabel(myStatsPanel.transform, "myValueText");
 
-            backToMenuButton = UiFactory.CreateButton(root.transform, GameText.Get("ui.common.back"));
-            UiFactory.StyleGlass(backToMenuButton);
-            UiFactory.Place(backToMenuButton.GetComponent<RectTransform>(), 0.22f, 0.02f, 0.78f, 0.1f);
+            backToMenuButton = LobbyChrome.CreateOutlineButton(
+                root.transform,
+                "Back",
+                GameText.Get("ui.common.back"),
+                64f,
+                12f,
+                BackToMenu);
 
             _built = true;
+            MarkBuiltLocale();
             Wire();
             ApplyTabColors();
         }
@@ -207,7 +324,7 @@ namespace Yahtzee.UI
                 count = MaxRows;
 
             for (var index = 0; index < count; index++)
-                FillRow(RentRow(), entries[index], isMmr);
+                FillRow(RentRow(), entries[index], isMmr, index == count - 1);
 
             if (entriesContainer is RectTransform content)
                 LayoutRebuilder.ForceRebuildLayoutImmediate(content);
@@ -222,6 +339,8 @@ namespace Yahtzee.UI
             if (myStatsPanel != null)
                 myStatsPanel.SetActive(true);
 
+            if (myPlaceCaption != null)
+                myPlaceCaption.text = GameText.Get("ui.leaderboard.your_place");
             if (myRankText != null)
                 myRankText.text = meta == null || meta.MyRank <= 0
                     ? "—"
@@ -251,15 +370,16 @@ namespace Yahtzee.UI
                 total.ToString(CultureInfo.InvariantCulture));
         }
 
-        private void FillRow(GameObject row, LeaderboardEntryDto entry, bool isMmr)
+        private void FillRow(GameObject row, LeaderboardEntryDto entry, bool isMmr, bool isLast)
         {
             if (row == null)
                 return;
 
-            var rank = FindLabel(row.transform, "rankText");
-            var nickname = FindLabel(row.transform, "nicknameText");
-            var value = FindLabel(row.transform, "valueText");
-            var country = FindLabel(row.transform, "countryText");
+            var rankValue = entry != null ? entry.Rank : 0;
+            var rank = LeaderboardChrome.FindLabel(row.transform, "rankText");
+            var nickname = LeaderboardChrome.FindLabel(row.transform, "nicknameText");
+            var value = LeaderboardChrome.FindLabel(row.transform, "valueText");
+            var country = LeaderboardChrome.FindLabel(row.transform, "countryText");
             if (rank != null)
                 rank.text = entry != null ? entry.Rank.ToString(CultureInfo.InvariantCulture) : "—";
             if (nickname != null)
@@ -270,6 +390,11 @@ namespace Yahtzee.UI
                     : (isMmr ? FormatRating(entry.Rating) : FormatScore(entry.Score));
             if (country != null)
                 country.text = FormatCountry(entry != null ? entry.CountryCode : null);
+
+            LeaderboardChrome.PaintEntryRow(row, rankValue, rankValue > 0 && rankValue <= 3);
+            var divider = row.transform.Find("Divider");
+            if (divider != null)
+                divider.gameObject.SetActive(!isLast);
         }
 
         private GameObject RentRow()
@@ -323,19 +448,32 @@ namespace Yahtzee.UI
 
         private void ApplyTabColors()
         {
-            PaintTab(tabMmrButton, _showingMmr);
-            PaintTab(tabTournamentButton, !_showingMmr);
+            PaintTab(tabMmrButton, _tabMmrLabel, _showingMmr, GameText.Get("ui.menu.rating"));
+            PaintTab(tabTournamentButton, _tabTournamentLabel, !_showingMmr, GameText.Get("ui.mode_hub.tournament_title"));
         }
 
-        private static void PaintTab(Button button, bool active)
+        private static void PaintTab(Button button, TextMeshProUGUI label, bool active, string caption)
         {
             if (button == null)
                 return;
 
-            if (active)
-                UiFactory.StyleAccent(button);
+            LobbyChrome.PaintChip(button, active, false);
+            if (label != null)
+            {
+                label.text = caption ?? string.Empty;
+                label.fontSize = UiFactory.FigmaPx(18f);
+                label.fontWeight = FontWeight.Bold;
+                label.color = active ? Color.white : LobbyChrome.TextDark;
+            }
             else
-                UiFactory.StyleGlass(button);
+            {
+                LobbyChrome.SetButtonCaption(
+                    button,
+                    caption,
+                    18f,
+                    FontWeight.Bold,
+                    active ? Color.white : LobbyChrome.TextDark);
+            }
         }
 
         private void SetStatus(string message)
@@ -351,11 +489,9 @@ namespace Yahtzee.UI
 
         private void Wire()
         {
-            // Always rebind: BuildInterface may recreate tab/back buttons after OnEnable.
             Bind(tabMmrButton, ShowMmrTab);
             Bind(tabTournamentButton, ShowTournamentTab);
             Bind(backToMenuButton, BackToMenu);
-            _wired = tabMmrButton != null && tabTournamentButton != null && backToMenuButton != null;
         }
 
         private void Unwire()
@@ -366,7 +502,6 @@ namespace Yahtzee.UI
                 tabTournamentButton.onClick.RemoveListener(ShowTournamentTab);
             if (backToMenuButton != null)
                 backToMenuButton.onClick.RemoveListener(BackToMenu);
-            _wired = false;
         }
 
         private static void Bind(Button button, UnityEngine.Events.UnityAction action)
@@ -378,38 +513,47 @@ namespace Yahtzee.UI
             button.onClick.AddListener(action);
         }
 
-        private GameObject BuildRowTemplate()
+        private static void LockTabHeight(Button button)
         {
-            var row = new GameObject("EntryRowTemplate", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-            row.layer = gameObject.layer;
-            row.GetComponent<Image>().color = RowColor;
-            var element = row.GetComponent<LayoutElement>();
-            element.minHeight = 72f;
-            element.preferredHeight = 72f;
-            element.flexibleWidth = 1f;
+            if (button == null)
+                return;
+            var h = UiFactory.FigmaPx(LeaderboardChrome.TabHeight);
+            var le = button.GetComponent<LayoutElement>() ?? button.gameObject.AddComponent<LayoutElement>();
+            le.preferredHeight = h;
+            le.minHeight = h;
+            le.flexibleHeight = 0f;
+            le.flexibleWidth = 1f;
+        }
 
-            var rank = UiFactory.CreateAutoLabel(row.transform, "rankText", "1", TextAlignmentOptions.Center);
-            UiFactory.Place(rank.rectTransform, 0.01f, 0.08f, 0.14f, 0.92f);
-            var country = UiFactory.CreateAutoLabel(row.transform, "countryText", "[--]", TextAlignmentOptions.Center);
-            UiFactory.Place(country.rectTransform, 0.14f, 0.08f, 0.3f, 0.92f);
-            var nickname = UiFactory.CreateAutoLabel(row.transform, "nicknameText", GameText.Get("ui.gameplay.player_default"), TextAlignmentOptions.MidlineLeft);
-            UiFactory.Place(nickname.rectTransform, 0.3f, 0.08f, 0.72f, 0.92f);
-            var value = UiFactory.CreateAutoLabel(row.transform, "valueText", "0", TextAlignmentOptions.MidlineRight);
-            UiFactory.Place(value.rectTransform, 0.72f, 0.08f, 0.99f, 0.92f);
-            return row;
+        private static TextMeshProUGUI EnsureTabLabel(Button button)
+        {
+            if (button == null)
+                return null;
+            var label = button.transform.Find("Face/Label")?.GetComponent<TextMeshProUGUI>();
+            if (label == null)
+                return null;
+            UiFactory.Stretch(label.rectTransform);
+            label.enableWordWrapping = false;
+            label.overflowMode = TextOverflowModes.Overflow;
+            label.alignment = TextAlignmentOptions.Center;
+            label.raycastTarget = false;
+            return label;
         }
 
         private static RectTransform CreateScroll(Transform parent, out RectTransform content)
         {
-            var scrollObject = new GameObject("Scroll", typeof(RectTransform), typeof(Image), typeof(ScrollRect));
+            var scrollObject = new GameObject("Scroll", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(RectMask2D));
             scrollObject.layer = parent.gameObject.layer;
             scrollObject.transform.SetParent(parent, false);
-            scrollObject.GetComponent<Image>().color = UIThemeConfig.PanelBg;
+            var scrollImg = scrollObject.GetComponent<Image>();
+            scrollImg.sprite = UiFactory.SolidSprite;
+            scrollImg.color = new Color(1f, 1f, 1f, 0.01f);
+            scrollImg.raycastTarget = true;
             var scroll = scrollObject.GetComponent<ScrollRect>();
             scroll.horizontal = false;
             scroll.vertical = true;
             scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 30f;
+            scroll.scrollSensitivity = 40f;
 
             var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
             viewport.layer = parent.gameObject.layer;
@@ -427,23 +571,11 @@ namespace Yahtzee.UI
             content.pivot = new Vector2(0.5f, 1f);
             content.offsetMin = Vector2.zero;
             content.offsetMax = Vector2.zero;
-            content.sizeDelta = new Vector2(0f, 0f);
+            content.sizeDelta = Vector2.zero;
 
             scroll.viewport = viewport.GetComponent<RectTransform>();
             scroll.content = content;
             return scrollObject.GetComponent<RectTransform>();
-        }
-
-        private static TextMeshProUGUI FindLabel(Transform root, string childName)
-        {
-            var nested = root.GetComponentsInChildren<TextMeshProUGUI>(true);
-            for (var index = 0; index < nested.Length; index++)
-            {
-                if (nested[index] != null && nested[index].name == childName)
-                    return nested[index];
-            }
-
-            return null;
         }
 
         private static string FormatNickname(string nickname)

@@ -93,7 +93,7 @@ namespace Yahtzee.Editor
                     "LobbyInputField",
                     GameText.Get("ui.common.optional"),
                     56f,
-                    LobbyChrome.FieldBg);
+                    LobbyChrome.White);
                 StampPreview(field.gameObject, 335f, 56f);
                 Save(field.gameObject, path, host);
             });

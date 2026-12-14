@@ -45,7 +45,7 @@ namespace Yahtzee.Network
 
     public sealed class BluetoothNetworkManager : MonoBehaviour
     {
-        public const string ServiceUuid = "00001101-0000-1000-8000-00805F9B34FB";
+        public const string ServiceUuid = "f4b13a20-6c2e-4d8a-9f51-7c0e2a91b6d4";
         public const string ServiceName = "Yatzy";
 
         private const int EmulatedPort = 47821;
@@ -77,8 +77,14 @@ namespace Yahtzee.Network
         public static bool HasInstance => _instance != null;
 
         /// <summary>
+        /// Editor-only preview of the Bluetooth screens. Set false to hide them again.
+        /// Player builds stay Android-only.
+        /// </summary>
+        public const bool PreviewInEditor = false;
+
+        /// <summary>
         /// Soft launch: Bluetooth multiplayer ships on Android devices only.
-        /// Editor / iOS / PC / WebGL hide the entry point.
+        /// iOS / PC / WebGL hide the entry point. The editor shows it while <see cref="PreviewInEditor"/> is true.
         /// </summary>
         public static bool IsSupported
         {
@@ -86,6 +92,8 @@ namespace Yahtzee.Network
             {
 #if UNITY_ANDROID && !UNITY_EDITOR
                 return true;
+#elif UNITY_EDITOR
+                return PreviewInEditor;
 #else
                 return false;
 #endif
@@ -217,13 +225,20 @@ namespace Yahtzee.Network
             if (!IsSupported || string.IsNullOrWhiteSpace(address))
                 return;
 
-            if (IsConnected)
+            address = address.Trim();
+            if (IsOwnEmulatedHost(address))
+            {
+                SetStatus(GameText.Get("ui.bluetooth.host_waits"));
+                return;
+            }
+
+            if (InMatch && IsConnected)
             {
                 SetStatus(GameText.Get("ui.bluetooth.already_connected"));
                 return;
             }
 
-            StopDiscovery();
+            StopSession();
             _alive = true;
             IsHost = false;
             LocalSeat = 1;
@@ -231,9 +246,52 @@ namespace Yahtzee.Network
             _names[1] = DeviceLabel();
             SetStatus(GameText.Format("ui.bluetooth.connecting_to", address));
 #if UNITY_ANDROID && !UNITY_EDITOR
-            BeginAndroidConnect(address.Trim());
+            BeginAndroidConnect(address);
 #elif !(UNITY_WEBGL && !UNITY_EDITOR)
-            BeginEmulatedConnect(address.Trim());
+            BeginEmulatedConnect(address);
+#endif
+        }
+
+        private bool IsThisDevice(string address)
+        {
+            if (IsOwnEmulatedHost(address))
+                return true;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return IsLocalAndroidAddress(address);
+#else
+            return false;
+#endif
+        }
+
+        private bool IsOwnEmulatedHost(string address)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return false;
+#elif UNITY_WEBGL && !UNITY_EDITOR
+            return false;
+#else
+            if (!IsHost || _listener == null || string.IsNullOrWhiteSpace(address))
+                return false;
+
+            var colon = address.LastIndexOf(':');
+            if (colon <= 0 || !int.TryParse(address.Substring(colon + 1), out var port) || port != EmulatedPort)
+                return false;
+
+            if (!IPAddress.TryParse(address.Substring(0, colon), out var ip))
+                return false;
+
+            if (IPAddress.IsLoopback(ip))
+                return true;
+
+            var local = Dns.GetHostAddresses(Dns.GetHostName());
+            for (var index = 0; index < local.Length; index++)
+            {
+                if (local[index].Equals(ip))
+                    return true;
+            }
+
+            return false;
 #endif
         }
 
@@ -564,7 +622,7 @@ namespace Yahtzee.Network
 
         private void RaiseFound(string name, string address)
         {
-            if (string.IsNullOrWhiteSpace(address))
+            if (string.IsNullOrWhiteSpace(address) || IsThisDevice(address))
                 return;
 
             DeviceFound?.Invoke(new BluetoothDeviceFound
@@ -615,9 +673,30 @@ namespace Yahtzee.Network
         private AndroidJavaProxy _receiver;
         private AndroidJavaObject _activity;
         private bool _receiverRegistered;
+        private int _discoveryEpoch;
+        private bool _discoveryRestarted;
+        private float _discoveryStartedAt;
         private readonly HashSet<string> _seenRadios = new HashSet<string>();
         private readonly object _radioGate = new object();
         private readonly object _writeGate = new object();
+
+        private bool IsLocalAndroidAddress(string address)
+        {
+            if (_adapter == null || string.IsNullOrWhiteSpace(address))
+                return false;
+
+            try
+            {
+                var local = _adapter.Call<string>("getAddress");
+                return !string.IsNullOrWhiteSpace(local)
+                       && !string.Equals(local, "02:00:00:00:00:00", StringComparison.OrdinalIgnoreCase)
+                       && string.Equals(local.Trim(), address.Trim(), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
 
         private void BeginAndroidHost()
         {
@@ -644,12 +723,19 @@ namespace Yahtzee.Network
                 return;
 
             _seenRadios.Clear();
+            _discoveryRestarted = false;
             try
             {
                 RegisterDiscovery();
                 ListBonded();
-                _adapter.Call<bool>("startDiscovery");
-                SetStatus(GameText.Get("ui.bluetooth.scan_prompt"));
+                var started = _adapter.Call<bool>("startDiscovery");
+                if (!started)
+                    started = _adapter.Call<bool>("startDiscovery");
+                _discoveryStartedAt = Time.realtimeSinceStartup;
+                if (!started)
+                    SetStatus(GameText.Get("ui.bluetooth.scan_not_started"));
+                else
+                    SetStatus(GameText.Get("ui.bluetooth.scan_prompt"));
             }
             catch (Exception exception)
             {
@@ -792,7 +878,15 @@ namespace Yahtzee.Network
                 using (var uuidClass = new AndroidJavaClass("java.util.UUID"))
                 {
                     var uuid = uuidClass.CallStatic<AndroidJavaObject>("fromString", ServiceUuid);
-                    server = _adapter.Call<AndroidJavaObject>("listenUsingRfcommWithServiceRecord", ServiceName, uuid);
+                    try
+                    {
+                        server = _adapter.Call<AndroidJavaObject>("listenUsingInsecureRfcommWithServiceRecord", ServiceName, uuid);
+                    }
+                    catch (Exception)
+                    {
+                        server = _adapter.Call<AndroidJavaObject>("listenUsingRfcommWithServiceRecord", ServiceName, uuid);
+                    }
+
                     uuid.Dispose();
                 }
                 _serverSocket = server;
@@ -820,6 +914,83 @@ namespace Yahtzee.Network
             }
         }
 
+        private static AndroidJavaObject OpenClientSocket(AndroidJavaObject device)
+        {
+            using (var uuidClass = new AndroidJavaClass("java.util.UUID"))
+            {
+                var uuid = uuidClass.CallStatic<AndroidJavaObject>("fromString", ServiceUuid);
+                try
+                {
+                    var insecure = TryConnect(device, "createInsecureRfcommSocketToServiceRecord", uuid);
+                    if (insecure != null)
+                        return insecure;
+
+                    var secure = TryConnect(device, "createRfcommSocketToServiceRecord", uuid);
+                    if (secure != null)
+                        return secure;
+
+                    return ConnectFallbackChannel(device);
+                }
+                finally
+                {
+                    uuid.Dispose();
+                }
+            }
+        }
+
+        private static AndroidJavaObject TryConnect(AndroidJavaObject device, string method, AndroidJavaObject uuid)
+        {
+            AndroidJavaObject socket = null;
+            try
+            {
+                socket = device.Call<AndroidJavaObject>(method, uuid);
+                socket.Call("connect");
+                return socket;
+            }
+            catch (Exception)
+            {
+                CloseJava(socket);
+                return null;
+            }
+        }
+
+        private static AndroidJavaObject ConnectFallbackChannel(AndroidJavaObject device)
+        {
+            AndroidJavaObject socket = null;
+            AndroidJavaObject deviceClass = null;
+            AndroidJavaObject method = null;
+            AndroidJavaObject channel = null;
+            try
+            {
+                deviceClass = device.Call<AndroidJavaObject>("getClass");
+                using (var integerClass = new AndroidJavaClass("java.lang.Integer"))
+                {
+                    var intType = integerClass.CallStatic<AndroidJavaObject>("TYPE");
+                    method = deviceClass.Call<AndroidJavaObject>("getMethod", "createRfcommSocket", intType);
+                    intType.Dispose();
+                    channel = new AndroidJavaObject("java.lang.Integer", 1);
+                    socket = method.Call<AndroidJavaObject>("invoke", device, channel);
+                }
+
+                socket.Call("connect");
+                return socket;
+            }
+            catch (Exception)
+            {
+                CloseJava(socket);
+                return null;
+            }
+            finally
+            {
+                if (channel != null)
+                    channel.Dispose();
+                if (method != null)
+                    method.Dispose();
+                if (deviceClass != null)
+                    deviceClass.Dispose();
+            }
+        }
+
         private void ConnectLoop(string address)
         {
             try
@@ -833,14 +1004,9 @@ namespace Yahtzee.Network
                 }
 
                 var device = _adapter.Call<AndroidJavaObject>("getRemoteDevice", address);
-                AndroidJavaObject socket;
-                using (var uuidClass = new AndroidJavaClass("java.util.UUID"))
-                {
-                    var uuid = uuidClass.CallStatic<AndroidJavaObject>("fromString", ServiceUuid);
-                    socket = device.Call<AndroidJavaObject>("createRfcommSocketToServiceRecord", uuid);
-                    uuid.Dispose();
-                }
-                socket.Call("connect");
+                var socket = OpenClientSocket(device);
+                if (socket == null)
+                    throw new InvalidOperationException("socket");
                 var input = socket.Call<AndroidJavaObject>("getInputStream");
                 var output = socket.Call<AndroidJavaObject>("getOutputStream");
                 Post(() =>
@@ -904,7 +1070,7 @@ namespace Yahtzee.Network
         private void RegisterDiscovery()
         {
             StopAndroidDiscovery();
-            var proxy = new DiscoveryProxy(this);
+            var proxy = new DiscoveryProxy(this, _discoveryEpoch);
             _receiver = proxy;
             using (var filter = new AndroidJavaObject("android.content.IntentFilter"))
             {
@@ -921,6 +1087,39 @@ namespace Yahtzee.Network
 
                 _receiverRegistered = true;
             }
+        }
+
+        private void OnAndroidDiscoveryFinished(int epoch)
+        {
+            if (epoch != _discoveryEpoch)
+                return;
+
+            // cancelDiscovery() from the previous tap broadcasts FINISHED immediately.
+            // That signal belongs to the scan we just stopped, so start this one again.
+            if (Time.realtimeSinceStartup - _discoveryStartedAt < 0.8f)
+            {
+                if (_discoveryRestarted || _adapter == null)
+                    return;
+
+                _discoveryRestarted = true;
+                try
+                {
+                    _adapter.Call<bool>("startDiscovery");
+                }
+                catch (Exception)
+                {
+                    SetStatus(GameText.Get("ui.bluetooth.scan_not_started"));
+                    return;
+                }
+
+                _discoveryStartedAt = Time.realtimeSinceStartup;
+                return;
+            }
+
+            var key = _seenRadios.Count == 0
+                ? "ui.bluetooth.none_found"
+                : "ui.bluetooth.scan_done_pick";
+            SetStatus(GameText.Get(key));
         }
 
         private void ListBonded()
@@ -961,6 +1160,7 @@ namespace Yahtzee.Network
 
         private void StopAndroidDiscovery()
         {
+            _discoveryEpoch++;
             try
             {
                 if (_adapter != null)
@@ -1041,11 +1241,13 @@ namespace Yahtzee.Network
         private sealed class DiscoveryProxy : AndroidJavaProxy
         {
             private readonly BluetoothNetworkManager _owner;
+            private readonly int _epoch;
 
-            public DiscoveryProxy(BluetoothNetworkManager owner)
+            public DiscoveryProxy(BluetoothNetworkManager owner, int epoch)
                 : base("android.content.BroadcastReceiver")
             {
                 _owner = owner;
+                _epoch = epoch;
             }
 
             public void onReceive(AndroidJavaObject context, AndroidJavaObject intent)
@@ -1056,7 +1258,8 @@ namespace Yahtzee.Network
                 var action = intent.Call<string>("getAction");
                 if (action == "android.bluetooth.adapter.action.DISCOVERY_FINISHED")
                 {
-                    _owner.Post(() => _owner.SetStatus(GameText.Get("ui.bluetooth.scan_done_pick")));
+                    var epoch = _epoch;
+                    _owner.Post(() => _owner.OnAndroidDiscoveryFinished(epoch));
                     return;
                 }
 
@@ -1080,6 +1283,7 @@ namespace Yahtzee.Network
         private NetworkStream _stream;
         private UdpClient _beacon;
         private UdpClient _scan;
+        private int _scanEpoch;
         private System.Threading.Thread _acceptThread;
         private System.Threading.Thread _readThread;
         private System.Threading.Thread _scanThread;
@@ -1109,10 +1313,13 @@ namespace Yahtzee.Network
         private void BeginEmulatedDiscovery()
         {
             StopEmulatedDiscovery();
+            var epoch = ++_scanEpoch;
             try
             {
-                _scan = new UdpClient(EmulatedDiscoveryPort);
-                _scanThread = new System.Threading.Thread(ScanEmulated)
+                _scan = new UdpClient();
+                _scan.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                _scan.Client.Bind(new IPEndPoint(IPAddress.Any, EmulatedDiscoveryPort));
+                _scanThread = new System.Threading.Thread(() => ScanEmulated(epoch))
                 {
                     IsBackground = true,
                     Name = "YatzyBluetoothEmulatedScan"
@@ -1176,7 +1383,14 @@ namespace Yahtzee.Network
             {
                 var client = new TcpClient();
                 client.NoDelay = true;
-                client.Connect(host, port);
+                var connect = client.BeginConnect(host, port, null, null);
+                if (!connect.AsyncWaitHandle.WaitOne(4000))
+                {
+                    client.Close();
+                    throw new TimeoutException(host + ":" + port);
+                }
+
+                client.EndConnect(connect);
                 Post(() =>
                 {
                     AdoptLink(client);
@@ -1270,7 +1484,7 @@ namespace Yahtzee.Network
             thread.Start();
         }
 
-        private void ScanEmulated()
+        private void ScanEmulated(int epoch)
         {
             var client = _scan;
             if (client == null)
@@ -1298,13 +1512,14 @@ namespace Yahtzee.Network
             }
             catch (Exception)
             {
-                if (_alive)
+                if (_alive && epoch == _scanEpoch)
                     Post(() => SetStatus(GameText.Get("ui.bluetooth.search_done")));
             }
         }
 
         private void StopEmulatedDiscovery()
         {
+            _scanEpoch++;
             var scan = _scan;
             _scan = null;
             if (scan != null)

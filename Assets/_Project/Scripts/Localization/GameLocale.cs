@@ -23,7 +23,41 @@ namespace Yahtzee.Localization
 
         private static string _current;
 
+        /// <summary>Selectable languages for Settings. Picker order is English name, selected locale first.</summary>
+        public static readonly Option[] Supported = new[]
+        {
+            new Option(Russian, "Russian", "Русский"),
+            new Option(English, "English", "English"),
+            new Option(Spanish, "Spanish", "Español"),
+            new Option(PortugueseBrazil, "Portuguese", "Português (Brasil)"),
+            new Option(Indonesian, "Indonesian", "Bahasa Indonesia"),
+            new Option(German, "German", "Deutsch"),
+            new Option(French, "French", "Français"),
+            new Option(Turkish, "Turkish", "Türkçe"),
+            new Option(Japanese, "Japanese", "日本語"),
+            new Option(Korean, "Korean", "한국어"),
+            new Option(Arabic, "Arabic", "العربية"),
+            new Option(ChineseSimplified, "Chinese", "简体中文"),
+            new Option(Hindi, "Hindi", "हिन्दी"),
+        };
+
         public static event Action OnChanged;
+
+        public readonly struct Option
+        {
+            public readonly string Code;
+            public readonly string EnglishName;
+            public readonly string NativeName;
+
+            public Option(string code, string englishName, string nativeName)
+            {
+                Code = code;
+                EnglishName = englishName;
+                NativeName = nativeName;
+            }
+
+            public string PickerLabel => EnglishName + " (" + NativeName + ")";
+        }
 
         public static string Current
         {
@@ -39,6 +73,20 @@ namespace Yahtzee.Localization
 
         public static bool IsRightToLeft =>
             string.Equals(Current, Arabic, StringComparison.Ordinal);
+
+        public static string CurrentNativeName => GetNativeName(Current);
+
+        public static string GetNativeName(string locale)
+        {
+            var code = Normalize(locale);
+            for (var i = 0; i < Supported.Length; i++)
+            {
+                if (string.Equals(Supported[i].Code, code, StringComparison.Ordinal))
+                    return Supported[i].NativeName;
+            }
+
+            return code;
+        }
 
         public static void Set(string locale)
         {

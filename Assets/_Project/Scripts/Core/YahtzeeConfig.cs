@@ -46,6 +46,8 @@ namespace Yahtzee.Core
         [SerializeField] private string matchActionPath = "/api/matches";
         [SerializeField] private string broadcastAuthPath = "/broadcasting/auth";
         [SerializeField] private string crashReportPath = "/api/crash-reports";
+        [Tooltip("Магазин этой сборки: google_play, rustore, huawei, samsung, vk, app_store, steam, web, pc. Пусто — определить по устройству.")]
+        [SerializeField] private string storeChannel;
         [SerializeField] private string tokenPrefKey = "yahtzee.sanctum.token";
         [SerializeField] private string activeMatchPrefKey = "yahtzee.active.match.id";
         [SerializeField] private int httpTimeoutSeconds = 20;
@@ -191,6 +193,8 @@ namespace Yahtzee.Core
 
         public int MatchmakingPollSeconds => Mathf.Max(1, matchmakingPollSeconds);
         public int LocalTablePort => Mathf.Clamp(localTablePort, 1024, 65535);
+
+        public string StoreChannel => string.IsNullOrWhiteSpace(storeChannel) ? string.Empty : storeChannel.Trim().ToLowerInvariant();
 
         public string PrivacyPolicyUrl
         {

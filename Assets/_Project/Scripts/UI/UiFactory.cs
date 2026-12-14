@@ -712,11 +712,11 @@ namespace Yahtzee.UI
 		}
 	}
 
-	public static void EnsureScreenFillsCanvas(RectTransform screen)
-	{
+        public static void EnsureScreenFillsCanvas(RectTransform screen)
+        {
 		if ((UnityEngine.Object)(object)screen == (UnityEngine.Object)null)
 		{
-			return;
+                return;
 		}
 		Canvas componentInParent = ((Component)screen).GetComponentInParent<Canvas>();
 		if ((UnityEngine.Object)(object)componentInParent != (UnityEngine.Object)null && (UnityEngine.Object)(object)((Transform)screen).parent != (UnityEngine.Object)(object)((Component)componentInParent).transform)
@@ -744,7 +744,7 @@ namespace Yahtzee.UI
 		// Never switch to a centered 1600×900 fallback while already stretch-filling —
 		// that left letterbox gutters that looked like a thick gray bar.
 		if (rect.width >= 8f && rect.height >= 8f)
-			return;
+                return;
         }
 
 	/// <summary>
@@ -787,7 +787,7 @@ namespace Yahtzee.UI
 		root.pivot = new Vector2(0.5f, 0.5f);
 		root.sizeDelta = size;
 		root.anchoredPosition = size * 0.5f;
-	}
+        }
 
         public static void PrepareScreen(RectTransform screen, bool dimBackground)
         {
@@ -2016,14 +2016,14 @@ namespace Yahtzee.UI
         {
 		if ((UnityEngine.Object)(object)canvas == (UnityEngine.Object)null)
 		{
-			return;
+                return;
 		}
 
 		CanvasScaler component = ((Component)canvas).GetComponent<CanvasScaler>();
 		if ((UnityEngine.Object)(object)component == (UnityEngine.Object)null)
 		{
 			RepairOverlayCanvas(canvas);
-			return;
+                return;
 		}
 
 		bool landscape = Screen.width > Screen.height;
@@ -2838,7 +2838,7 @@ namespace Yahtzee.UI
 			return InstantiateControl(active.playerChip, parent, name);
 		}
 		return null;
-	}
+        }
 
         public static void StyleAccent(Button button)
         {
@@ -2859,7 +2859,7 @@ namespace Yahtzee.UI
 	public static void StyleSecondaryPill(Button button)
 	{
 		StyleButton(button, ButtonRole.Secondary, pill: true);
-	}
+        }
 
         public static void StyleDestructive(Button button)
         {
@@ -3710,32 +3710,63 @@ namespace Yahtzee.UI
 
 	public static Sprite CreateRoundedSprite(int width, int height, int radius)
 	{
+		return CreateRoundedSprite(width, height, radius, radius, radius, radius);
+	}
+
+	/// <summary>
+	/// Round-rect sprite with independent corners (texture Y=0 is bottom).
+	/// Order: topLeft, topRight, bottomRight, bottomLeft — matches Figma TL/TR/BR/BL.
+	/// </summary>
+	public static Sprite CreateRoundedSprite(
+		int width,
+		int height,
+		int radiusTopLeft,
+		int radiusTopRight,
+		int radiusBottomRight,
+		int radiusBottomLeft)
+	{
 		width = Mathf.Max(8, width);
 		height = Mathf.Max(8, height);
-		radius = Mathf.Clamp(radius, 0, Mathf.Min(width, height) / 2);
-		long key = ((long)width << 32) ^ ((long)height << 16) ^ (uint)radius;
+		var maxR = Mathf.Min(width, height) / 2;
+		radiusTopLeft = Mathf.Clamp(radiusTopLeft, 0, maxR);
+		radiusTopRight = Mathf.Clamp(radiusTopRight, 0, maxR);
+		radiusBottomRight = Mathf.Clamp(radiusBottomRight, 0, maxR);
+		radiusBottomLeft = Mathf.Clamp(radiusBottomLeft, 0, maxR);
+		long key = ((long)width << 40)
+			^ ((long)height << 28)
+			^ ((long)radiusTopLeft << 21)
+			^ ((long)radiusTopRight << 14)
+			^ ((long)radiusBottomRight << 7)
+			^ (uint)radiusBottomLeft;
 		if (RoundedSpriteCache.TryGetValue(key, out var value) && (UnityEngine.Object)(object)value != (UnityEngine.Object)null)
 		{
 			return value;
 		}
-		value = BuildSprite(width, height, radius);
+		value = BuildSprite(width, height, radiusTopLeft, radiusTopRight, radiusBottomRight, radiusBottomLeft);
 		RoundedSpriteCache[key] = value;
 		return value;
         }
 
         private static Sprite BuildSprite(int width, int height, int radius)
         {
-		//IL_0028: Unknown result type (might be due to invalid IL or missing references)
-		//IL_002e: Expected Obj, but got Unknown
-		//IL_0144: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0158: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0167: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0173: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0101: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0106: Unknown result type (might be due to invalid IL or missing references)
+		return BuildSprite(width, height, radius, radius, radius, radius);
+	}
+
+	private static Sprite BuildSprite(
+		int width,
+		int height,
+		int radiusTopLeft,
+		int radiusTopRight,
+		int radiusBottomRight,
+		int radiusBottomLeft)
+	{
 		width = Mathf.Max(8, width);
 		height = Mathf.Max(8, height);
-		radius = Mathf.Clamp(radius, 0, Mathf.Min(width, height) / 2);
+		var maxR = Mathf.Min(width, height) / 2;
+		radiusTopLeft = Mathf.Clamp(radiusTopLeft, 0, maxR);
+		radiusTopRight = Mathf.Clamp(radiusTopRight, 0, maxR);
+		radiusBottomRight = Mathf.Clamp(radiusBottomRight, 0, maxR);
+		radiusBottomLeft = Mathf.Clamp(radiusBottomLeft, 0, maxR);
 		Texture2D val = new Texture2D(width, height, (TextureFormat)4, false);
 		((Texture)val).wrapMode = (TextureWrapMode)1;
 		((Texture)val).filterMode = (FilterMode)1;
@@ -3745,10 +3776,10 @@ namespace Yahtzee.UI
 			for (int j = 0; j < width; j++)
 			{
 				float num = 0f;
-				num += RoundCoverage((float)j + 0.25f, (float)i + 0.25f, width, height, radius);
-				num += RoundCoverage((float)j + 0.75f, (float)i + 0.25f, width, height, radius);
-				num += RoundCoverage((float)j + 0.25f, (float)i + 0.75f, width, height, radius);
-				num += RoundCoverage((float)j + 0.75f, (float)i + 0.75f, width, height, radius);
+				num += RoundCoverageCorners((float)j + 0.25f, (float)i + 0.25f, width, height, radiusTopLeft, radiusTopRight, radiusBottomRight, radiusBottomLeft);
+				num += RoundCoverageCorners((float)j + 0.75f, (float)i + 0.25f, width, height, radiusTopLeft, radiusTopRight, radiusBottomRight, radiusBottomLeft);
+				num += RoundCoverageCorners((float)j + 0.25f, (float)i + 0.75f, width, height, radiusTopLeft, radiusTopRight, radiusBottomRight, radiusBottomLeft);
+				num += RoundCoverageCorners((float)j + 0.75f, (float)i + 0.75f, width, height, radiusTopLeft, radiusTopRight, radiusBottomRight, radiusBottomLeft);
 				num *= 0.25f;
 				array[i * width + j] = new Color32(byte.MaxValue, byte.MaxValue, byte.MaxValue, (byte)Mathf.RoundToInt(num * 255f));
 			}
@@ -3756,11 +3787,16 @@ namespace Yahtzee.UI
 		val.SetPixels32(array);
 		val.Apply(false, !Application.isEditor);
 		MarkRuntimeTexture(val);
-		Vector4 val2 = new Vector4((float)radius, (float)radius, (float)radius, (float)radius);
+		// 9-slice borders must cover the largest radius on each edge (L,B,R,T).
+		var borderL = Mathf.Max(radiusTopLeft, radiusBottomLeft);
+		var borderB = Mathf.Max(radiusBottomLeft, radiusBottomRight);
+		var borderR = Mathf.Max(radiusTopRight, radiusBottomRight);
+		var borderT = Mathf.Max(radiusTopLeft, radiusTopRight);
+		Vector4 val2 = new Vector4((float)borderL, (float)borderB, (float)borderR, (float)borderT);
 		var sprite = Sprite.Create(val, new Rect(0f, 0f, (float)width, (float)height), new Vector2(0.5f, 0.5f), 100f, 0u, (SpriteMeshType)0, val2);
 		MarkRuntimeSprite(sprite);
 		return sprite;
-        }
+	}
 
         /// <summary>
         /// Runtime atlases must never serialize into scenes/prefabs — otherwise SampleScene
@@ -3810,30 +3846,59 @@ namespace Yahtzee.UI
 
 	private static float RoundCoverage(float px, float py, int width, int height, int radius)
 	{
-		float num = 0f;
-		float num2 = 0f;
-		if (px < (float)radius)
+		return RoundCoverageCorners(px, py, width, height, radius, radius, radius, radius);
+	}
+
+	/// <summary>Texture space: y=0 bottom. Radii are TL/TR/BR/BL in Figma order.</summary>
+	private static float RoundCoverageCorners(
+		float px,
+		float py,
+		int width,
+		int height,
+		int radiusTopLeft,
+		int radiusTopRight,
+		int radiusBottomRight,
+		int radiusBottomLeft)
+	{
+		float cx;
+		float cy;
+		float radius;
+		if (px < (float)radiusBottomLeft && py < (float)radiusBottomLeft)
 		{
-			num = (float)radius - px;
+			cx = radiusBottomLeft;
+			cy = radiusBottomLeft;
+			radius = radiusBottomLeft;
 		}
-		else if (px > (float)(width - radius))
+		else if (px > (float)(width - radiusBottomRight) && py < (float)radiusBottomRight)
 		{
-			num = px - (float)(width - radius);
+			cx = width - radiusBottomRight;
+			cy = radiusBottomRight;
+			radius = radiusBottomRight;
 		}
-		if (py < (float)radius)
+		else if (px < (float)radiusTopLeft && py > (float)(height - radiusTopLeft))
 		{
-			num2 = (float)radius - py;
+			cx = radiusTopLeft;
+			cy = height - radiusTopLeft;
+			radius = radiusTopLeft;
 		}
-		else if (py > (float)(height - radius))
+		else if (px > (float)(width - radiusTopRight) && py > (float)(height - radiusTopRight))
 		{
-			num2 = py - (float)(height - radius);
+			cx = width - radiusTopRight;
+			cy = height - radiusTopRight;
+			radius = radiusTopRight;
 		}
-		if (num <= 0f && num2 <= 0f)
+		else
 		{
 			return 1f;
 		}
-		float num3 = Mathf.Sqrt(num * num + num2 * num2);
-		return Mathf.Clamp01((float)radius - num3 + 0.5f);
+
+		if (radius <= 0f)
+			return 1f;
+
+		var dx = px - cx;
+		var dy = py - cy;
+		var dist = Mathf.Sqrt(dx * dx + dy * dy);
+		return Mathf.Clamp01((float)radius - dist + 0.5f);
         }
 
         private static Sprite BuildFeltBackdrop(int width, int height)

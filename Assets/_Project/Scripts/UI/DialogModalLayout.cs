@@ -165,13 +165,40 @@ namespace Yahtzee.UI
             if (host.rect.width < DesignWidth * 0.5f || host.rect.height < MinHostHeightForScale)
                 return;
 
-            var availW = Mathf.Max(1f, host.rect.width - EdgePad * 2f);
-            var availH = Mathf.Max(1f, host.rect.height - EdgePad * 2f);
+            var designScale = ResolveDesignScale(host);
+            var availW = Mathf.Max(1f, host.rect.width - EdgePad * designScale * 2f);
+            var availH = Mathf.Max(1f, host.rect.height - EdgePad * designScale * 2f);
             var w = Mathf.Max(1f, card.rect.width);
             var h = Mathf.Max(1f, card.rect.height);
-            var scale = Mathf.Min(1f, availW / w, availH / h);
-            scale = Mathf.Clamp(scale, MinUniformScale, 1f);
+            var scale = designScale;
+            if (w * scale > availW)
+                scale = availW / w;
+            if (h * scale > availH)
+                scale = Mathf.Min(scale, availH / h);
+
+            // Gameplay Pilot 375: never shrink below MinUniformScale.
+            // Menu 1080: designScale (~2.44) already enlarges the 375 card; only shrink to fit.
+            var minScale = designScale <= 1.01f ? MinUniformScale : MinUniformScale * designScale;
+            scale = Mathf.Clamp(scale, minScale, designScale);
             card.localScale = new Vector3(scale, scale, 1f);
+        }
+
+        /// <summary>
+        /// Dialog cards are authored in Figma 375 px. Gameplay uses a 375 Pilot canvas
+        /// (scale 1). Menu screens use 1080 — without FigmaPx the 308-wide card is tiny.
+        /// </summary>
+        public static float ResolveDesignScale(RectTransform host)
+        {
+            var canvas = host != null ? host.GetComponentInParent<Canvas>() : null;
+            var scaler = canvas != null ? canvas.GetComponent<CanvasScaler>() : null;
+            if (scaler == null)
+                return UiFactory.FigmaPx(1f);
+
+            var x = scaler.referenceResolution.x;
+            if (Mathf.Abs(x - 375f) < 1f || Mathf.Abs(x - 840f) < 1f)
+                return 1f;
+
+            return UiFactory.FigmaPx(1f);
         }
     }
 }

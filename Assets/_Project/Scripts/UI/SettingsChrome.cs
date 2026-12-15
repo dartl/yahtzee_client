@@ -34,8 +34,9 @@ namespace Yahtzee.UI
         public static readonly Color ApplyDepth = Hex(0x2A44CC);
 
         public const FontWeight ExtraBold = FontWeight.Heavy;
-        public const float PagePadX = 32f;
-        public const float PagePadTop = 40f;
+        public const float PagePadX = ModeHubFactory.PagePadX;
+        public const float PagePadTop = ModeHubFactory.PagePadTop;
+        public const float SectionInsetX = 12f;
         public const float PagePadBottom = 40f;
         public const float CardRadius = 20f;
         public const float CardPad = 20f;
@@ -137,14 +138,27 @@ namespace Yahtzee.UI
 
         public static void AddHeader(Transform parent)
         {
-            var wrap = Block(parent, "Header", Px(32f));
+            var wrap = new GameObject("Header", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            wrap.layer = parent.gameObject.layer;
+            wrap.transform.SetParent(parent, false);
+            var layout = wrap.GetComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(0, 0, 0, Mathf.RoundToInt(Px(32f)));
+            layout.spacing = 0f;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            wrap.GetComponent<LayoutElement>().flexibleWidth = 1f;
+
             var title = UiFactory.CreateFigmaLabel(
-                wrap, "Title", GameText.Get("ui.settings.title"), 36f, ExtraBold, Accent,
-                TextAlignmentOptions.Center, -0.9f);
-            ApplyLine(title, 40f);
+                wrap.transform, "Title", GameText.Get("ui.settings.title"), ModeHubFactory.TitleSize, ExtraBold, Accent,
+                TextAlignmentOptions.Center);
+            ModeHubFactory.StyleMenuTitle(title, centered: true);
             var titleLe = title.gameObject.AddComponent<LayoutElement>();
-            titleLe.preferredHeight = Px(40f);
+            titleLe.preferredHeight = Px(ModeHubFactory.TitleLine);
             titleLe.minHeight = titleLe.preferredHeight;
+            titleLe.flexibleWidth = 1f;
         }
 
         public static Transform AddSection(Transform parent, string captionKey, float bottomPadFigma)
@@ -576,6 +590,9 @@ namespace Yahtzee.UI
             button.transition = Selectable.Transition.None;
             button.targetGraphic = rootImg;
             UiButtonPressMotion.Ensure(button);
+            var motion = button.GetComponent<UiButtonPressMotion>();
+            if (motion != null)
+                motion.BindRestFace(PageBg, 3f, 1f, 1f);
             return button;
         }
 
@@ -908,7 +925,8 @@ namespace Yahtzee.UI
             go.layer = parent.gameObject.layer;
             go.transform.SetParent(parent, false);
             var layout = go.GetComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(0, 0, 0, Mathf.RoundToInt(bottomPad));
+            var side = Mathf.RoundToInt(Px(SectionInsetX));
+            layout.padding = new RectOffset(side, side, 0, Mathf.RoundToInt(bottomPad));
             layout.spacing = Px(4f);
             layout.childAlignment = TextAnchor.UpperCenter;
             layout.childControlWidth = true;

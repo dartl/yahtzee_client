@@ -383,9 +383,9 @@ namespace Yahtzee.UI
             UiFactory.Stretch(shell.GetComponent<RectTransform>());
             var shellLayout = shell.GetComponent<VerticalLayoutGroup>();
             shellLayout.padding = new RectOffset(
-                Mathf.RoundToInt(UiFactory.FigmaPx(20f)),
-                Mathf.RoundToInt(UiFactory.FigmaPx(20f)),
-                Mathf.RoundToInt(UiFactory.FigmaPx(40f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadTop)),
                 Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
             shellLayout.spacing = UiFactory.FigmaPx(16f);
             shellLayout.childAlignment = TextAnchor.UpperCenter;
@@ -396,8 +396,11 @@ namespace Yahtzee.UI
 
             var title = UiFactory.CreateFigmaLabel(
                 shell.transform, "Title", GameText.Get("ui.lobby.create_title"),
-                36f, LobbyChrome.ExtraBold, LobbyChrome.Accent, TextAlignmentOptions.Center, -0.5f);
-            title.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(44f);
+                ModeHubFactory.TitleSize, LobbyChrome.ExtraBold, LobbyChrome.Accent, TextAlignmentOptions.Center);
+            ModeHubFactory.StyleMenuTitle(title, centered: true);
+            var titleLe = title.gameObject.AddComponent<LayoutElement>();
+            titleLe.preferredHeight = UiFactory.FigmaPx(ModeHubFactory.TitleLine);
+            titleLe.minHeight = titleLe.preferredHeight;
 
             // Settings live in a normal VLG body — ScrollRect+Mask was eating the form (empty middle).
             // Scroll only the body; content height is forced after build so sections stay visible.

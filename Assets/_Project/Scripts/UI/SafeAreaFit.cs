@@ -17,6 +17,7 @@ namespace Yahtzee.UI
         private Rect _applied;
         private int _width = -1;
         private int _height = -1;
+        private readonly Vector3[] _corners = new Vector3[4];
 
         private void OnEnable()
         {
@@ -30,15 +31,29 @@ namespace Yahtzee.UI
             if (_rect == null)
                 return;
 
+            if (_rect.localScale.sqrMagnitude < 0.001f)
+            {
+                ForceApply();
+                return;
+            }
+
             ResolveTargetSize(out var width, out var height);
             var safe = Screen.safeArea;
             if (_width == width
                 && _height == height
-                && _applied == safe
+                && ApproximatelyEqual(_applied, safe)
                 && !NeedsOverlayRepair(width, height))
                 return;
 
             ForceApply();
+        }
+
+        private static bool ApproximatelyEqual(Rect a, Rect b)
+        {
+            return Mathf.Abs(a.xMin - b.xMin) < 0.5f
+                && Mathf.Abs(a.yMin - b.yMin) < 0.5f
+                && Mathf.Abs(a.width - b.width) < 0.5f
+                && Mathf.Abs(a.height - b.height) < 0.5f;
         }
 
         public void ForceApply()
@@ -49,6 +64,9 @@ namespace Yahtzee.UI
                 _canvas = GetComponent<Canvas>();
             if (_rect == null)
                 return;
+
+            if (_rect.localScale.sqrMagnitude < 0.001f)
+                _rect.localScale = Vector3.one;
 
             ResolveTargetSize(out var width, out var height);
             if (width <= 0 || height <= 0)
@@ -80,68 +98,116 @@ namespace Yahtzee.UI
             width = Mathf.Max(Screen.width, 0);
             height = Mathf.Max(Screen.height, 0);
 
-            if (Display.main.renderingWidth > width)
-                width = Display.main.renderingWidth;
-            if (Display.main.renderingHeight > height)
-                height = Display.main.renderingHeight;
-
-            if (_canvas != null)
+            var renderWidth = Display.main.renderingWidth;
+            var renderHeight = Display.main.renderingHeight;
+            if (renderWidth > 0 && renderHeight > 0)
             {
-                var pixel = _canvas.pixelRect;
-                if (pixel.width > width)
-                    width = Mathf.RoundToInt(pixel.width);
-                if (pixel.height > height)
-                    height = Mathf.RoundToInt(pixel.height);
+                if (width < 1 || height < 1)
+                {
+                    width = renderWidth;
+                    height = renderHeight;
+                }
+                else if (SameOrientation(width, height, renderWidth, renderHeight))
+                {
+                    if (renderWidth > width)
+                        width = renderWidth;
+                    if (renderHeight > height)
+                        height = renderHeight;
+                }
             }
+
+            if (_canvas == null)
+                return;
+
+            var pixel = _canvas.pixelRect;
+            var pixelWidth = Mathf.RoundToInt(pixel.width);
+            var pixelHeight = Mathf.RoundToInt(pixel.height);
+            if (pixelWidth < 1 || pixelHeight < 1)
+                return;
+            if (width < 1 || height < 1 || SameOrientation(width, height, pixelWidth, pixelHeight))
+            {
+                if (pixelWidth > width)
+                    width = pixelWidth;
+                if (pixelHeight > height)
+                    height = pixelHeight;
+            }
+        }
+
+        private static bool SameOrientation(int width, int height, int otherWidth, int otherHeight)
+        {
+            var portrait = height >= width;
+            var otherPortrait = otherHeight >= otherWidth;
+            return portrait == otherPortrait;
         }
 
         private void ApplyOverlayRoot(Rect safe, int width, int height)
         {
-            if (_rect.anchorMin != Vector2.zero || _rect.anchorMax != Vector2.zero)
-            {
-                _rect.anchorMin = Vector2.zero;
-                _rect.anchorMax = Vector2.zero;
-            }
+            // Overlay roots are sized by CanvasScaler with point anchors. Stretch
+            // anchors against that root collapse the canvas to 0×0, zero out header
+            // labels, and fight the scaler every frame.
+            ResolveOverlayRect(safe, width, height, out var size, out var position);
+            _rect.localScale = Vector3.one;
+            _rect.anchorMin = Vector2.zero;
+            _rect.anchorMax = Vector2.zero;
+            _rect.pivot = new Vector2(0.5f, 0.5f);
+            if ((_rect.sizeDelta - size).sqrMagnitude > 0.25f)
+                _rect.sizeDelta = size;
+            if ((_rect.anchoredPosition - position).sqrMagnitude > 0.25f)
+                _rect.anchoredPosition = position;
+        }
 
+        private void ResolveOverlayRect(Rect safe, int width, int height, out Vector2 size, out Vector2 position)
+        {
             var scale = Mathf.Max(0.01f, _canvas != null ? _canvas.scaleFactor : 1f);
-            var size = new Vector2(width / scale, height / scale);
-
             var consistent = IsSafeAreaConsistent(width, height, safe);
             var fullBleed = !consistent || IsFullBleed(width, height, safe);
             if (!fullBleed && consistent)
             {
-                var xMin = safe.xMin / scale;
-                var yMin = safe.yMin / scale;
-                var xMax = Mathf.Min(safe.xMax, width) / scale;
-                var yMax = Mathf.Min(safe.yMax, height) / scale;
-                _rect.pivot = Vector2.zero;
-                _rect.anchoredPosition = new Vector2(xMin, yMin);
-                _rect.sizeDelta = new Vector2(Mathf.Max(1f, xMax - xMin), Mathf.Max(1f, yMax - yMin));
+                var x = safe.xMin / scale;
+                var y = safe.yMin / scale;
+                size = new Vector2(safe.width / scale, safe.height / scale);
+                position = new Vector2(x + size.x * 0.5f, y + size.y * 0.5f);
                 return;
             }
 
-            _rect.pivot = new Vector2(0.5f, 0.5f);
-            if (Mathf.Abs(_rect.sizeDelta.x - size.x) > 0.5f
-                || Mathf.Abs(_rect.sizeDelta.y - size.y) > 0.5f)
-                _rect.sizeDelta = size;
-
-            var center = size * 0.5f;
-            if (_rect.anchoredPosition != center)
-                _rect.anchoredPosition = center;
+            size = new Vector2(width / scale, height / scale);
+            position = size * 0.5f;
         }
 
         private bool NeedsOverlayRepair(int width, int height)
         {
             if (_canvas == null || _canvas.renderMode != RenderMode.ScreenSpaceOverlay)
                 return false;
-            if (_rect.anchorMin != Vector2.zero || _rect.anchorMax != Vector2.zero)
-                return true;
             if (width < 1 || height < 1 || _canvas.scaleFactor < 0.01f)
                 return false;
 
-            var expected = new Vector2(width / _canvas.scaleFactor, height / _canvas.scaleFactor);
-            return Mathf.Abs(_rect.sizeDelta.x - expected.x) > 1f
-                || Mathf.Abs(_rect.sizeDelta.y - expected.y) > 1f;
+            ResolveOverlayRect(Screen.safeArea, width, height, out var size, out var position);
+            if (_rect.anchorMin != Vector2.zero || _rect.anchorMax != Vector2.zero)
+                return true;
+            if (Mathf.Abs(_rect.pivot.x - 0.5f) > 0.01f || Mathf.Abs(_rect.pivot.y - 0.5f) > 0.01f)
+                return true;
+            return (_rect.sizeDelta - size).sqrMagnitude > 1f
+                || (_rect.anchoredPosition - position).sqrMagnitude > 1f;
+        }
+
+        private bool OverlayCoversScreen(int width, int height)
+        {
+            if (_canvas == null || _canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+                return true;
+            if (_rect == null || width < 8 || height < 8 || _canvas.scaleFactor < 0.01f)
+                return false;
+
+            _rect.GetWorldCorners(_corners);
+            var coverWidth = _corners[2].x - _corners[0].x;
+            var coverHeight = _corners[2].y - _corners[0].y;
+            // Notch / gesture bars can keep cover under 100%; do not ForceApply forever.
+            if (coverWidth < width * 0.85f || coverHeight < height * 0.85f)
+                return false;
+
+            return _corners[0].x > -width * 0.12f
+                && _corners[0].y > -height * 0.12f
+                && _corners[2].x < width * 1.12f
+                && _corners[2].y < height * 1.12f;
         }
 
         private static bool IsFullBleed(int width, int height, Rect safe)

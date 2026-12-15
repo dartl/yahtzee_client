@@ -19,6 +19,30 @@ namespace Yahtzee.Core
             Vector3.down     // 6
         };
 
+        /// <summary>
+        /// When true, face axes match Resources/Dice/Die_D6.fbx
+        /// (+X = 4, −X = 3). Procedural mesh uses <see cref="LocalFaceNormals"/> as-is.
+        /// </summary>
+        public static bool UseAuthoredFaceMap;
+
+        /// <summary>Local outward normal of the face that shows <paramref name="value"/> pips.</summary>
+        public static Vector3 FaceNormal(int value)
+        {
+            if (value < 1 || value > 6)
+                value = Mathf.Clamp(value, 1, 6);
+
+            if (UseAuthoredFaceMap)
+            {
+                // Authored FBX has 3/4 swapped vs the procedural/Blender convention.
+                if (value == 3)
+                    return Vector3.left;
+                if (value == 4)
+                    return Vector3.right;
+            }
+
+            return LocalFaceNormals[value];
+        }
+
         public static void Throw(Rigidbody body, Vector3 force, Vector3 torque)
         {
             if (body == null)
@@ -61,7 +85,7 @@ namespace Yahtzee.Core
         }
 
         /// <summary>
-        /// Hand toss into a tray: fall mostly down into the pit with tumble, light forward scatter.
+        /// Hand dump into a wooden tray: forward toss into the pit + gravity + strong tumble.
         /// </summary>
         public static void ThrowLikeHand(Rigidbody body, Vector3 worldTarget, float force, float torqueMagnitude)
         {
@@ -77,14 +101,15 @@ namespace Yahtzee.Core
                 flat = Vector3.forward;
             flat.Normalize();
 
-            var sway = Vector3.Cross(Vector3.up, flat) * Random.Range(-0.2f, 0.2f);
-            // Mostly gravity fall with a small center-pull — like dice dumped into a box.
-            var direction = (Vector3.down * 1f + flat * 0.45f + sway).normalized;
+            var sway = Vector3.Cross(Vector3.up, flat) * Random.Range(-0.16f, 0.16f);
+            // Keep a lively hop — landing zone (south vs north) is chosen by the aim target, not by cutting loft.
+            var loft = Random.Range(0.75f, 1.05f);
+            var direction = (flat * 0.55f + Vector3.up * loft + Vector3.down * 0.25f + sway).normalized;
             var tumbleAxis = Vector3.Cross(flat, Vector3.up);
             if (tumbleAxis.sqrMagnitude < 0.0001f)
                 tumbleAxis = Vector3.right;
             tumbleAxis.Normalize();
-            var spin = (tumbleAxis * Random.Range(0.7f, 1f) + Random.onUnitSphere * 0.4f).normalized;
+            var spin = (tumbleAxis * Random.Range(0.65f, 0.95f) + Random.onUnitSphere * 0.3f).normalized;
 
             Throw(body, direction * force, spin * torqueMagnitude);
         }
@@ -124,7 +149,7 @@ namespace Yahtzee.Core
             var bestDot = -2f;
             for (var value = 1; value <= 6; value++)
             {
-                var worldNormal = rotation * LocalFaceNormals[value];
+                var worldNormal = rotation * FaceNormal(value);
                 var dot = Vector3.Dot(worldNormal, Vector3.up);
                 if (dot <= bestDot)
                     continue;
@@ -138,15 +163,20 @@ namespace Yahtzee.Core
 
         public static bool TryClampInsideTray(Rigidbody body, ProceduralDiceTray tray, float pad = 0.08f)
         {
-            if (body == null || tray == null || !tray.TryGetInnerArea(out var min, out var max))
+            // Clamp to felt pit only — full inner bounds include the keep shelf mouth.
+            if (body == null || tray == null || !tray.TryGetPitArea(out var min, out var max))
                 return false;
 
             var p = body.position;
             var minY = tray.FeltSurfaceY + 0.02f;
+            var padX = pad;
+            var padNorth = pad;
+            // Keep a wider buffer at the south rim so dice bounce off the keep lip, not into it.
+            var padSouth = Mathf.Max(pad * 2.2f, (max.z - min.z) * 0.10f);
             var clamped = new Vector3(
-                Mathf.Clamp(p.x, min.x + pad, max.x - pad),
+                Mathf.Clamp(p.x, min.x + padX, max.x - padX),
                 Mathf.Max(p.y, minY),
-                Mathf.Clamp(p.z, min.z + pad, max.z - pad));
+                Mathf.Clamp(p.z, min.z + padSouth, max.z - padNorth));
 
             var moved = (clamped - p).sqrMagnitude > 0.00001f;
             if (moved)
@@ -155,13 +185,13 @@ namespace Yahtzee.Core
             if (!body.isKinematic)
             {
                 var vel = body.linearVelocity;
-                if (p.x < min.x + pad && vel.x < 0f)
+                if (p.x < min.x + padX && vel.x < 0f)
                     vel.x = -vel.x * 0.35f;
-                if (p.x > max.x - pad && vel.x > 0f)
+                if (p.x > max.x - padX && vel.x > 0f)
                     vel.x = -vel.x * 0.35f;
-                if (p.z < min.z + pad && vel.z < 0f)
+                if (p.z < min.z + padSouth && vel.z < 0f)
                     vel.z = -vel.z * 0.35f;
-                if (p.z > max.z - pad && vel.z > 0f)
+                if (p.z > max.z - padNorth && vel.z > 0f)
                     vel.z = -vel.z * 0.35f;
                 if (p.y < minY && vel.y < 0f)
                     vel.y = -vel.y * 0.2f;

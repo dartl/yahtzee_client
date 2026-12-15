@@ -8,7 +8,7 @@ namespace Yahtzee.Core
         /// <summary>
         /// Authored D6 from Resources/Dice/Die_D6: rounded cube, circular inset pips,
         /// three material slots (body / pips / ace) so skins can recolor the one-pip.
-        /// Face axes match <see cref="DiceRoller.LocalFaceNormals"/>.
+        /// Authored FBX preferred; scoring uses <see cref="DiceRoller.FaceNormal"/> so top pips match.
         /// Physics stays on a BoxCollider — a mesh collider made throws hang.
         /// </summary>
     [DisallowMultipleComponent]
@@ -122,10 +122,15 @@ namespace Yahtzee.Core
 
             _dieMesh = LoadAuthoredDie();
             if (_dieMesh != null)
+            {
+                // FBX keeps the nicer look; FaceNormal remaps 3↔4 so scoring matches the top pips.
+                DiceRoller.UseAuthoredFaceMap = true;
                 return;
+            }
 
+            DiceRoller.UseAuthoredFaceMap = false;
             _dieMesh = DieMeshBuilder.Build();
-            _dieMesh.name = "Die_D6";
+            _dieMesh.name = "Die_D6_Procedural";
             _dieMesh.hideFlags = HideFlags.HideAndDontSave;
         }
 
@@ -141,6 +146,13 @@ namespace Yahtzee.Core
                 return null;
 
             return source;
+        }
+
+        /// <summary>Drop cached mesh so the next EnsureOn rebuilds (e.g. after regenerating assets).</summary>
+        public static void InvalidateMeshCache()
+        {
+            _dieMesh = null;
+            DiceRoller.UseAuthoredFaceMap = false;
         }
 
         private static Material CreateLit(

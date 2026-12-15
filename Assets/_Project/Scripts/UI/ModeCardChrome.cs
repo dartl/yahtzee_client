@@ -56,7 +56,10 @@ namespace Yahtzee.UI
         public static void ApplyBackOutline(Button button, Color pageBg)
         {
             ApplyFaceColor(button, pageBg);
-            BindPressMotion(button, pageBg);
+            UiButtonPressMotion.Ensure(button);
+            var motion = button != null ? button.GetComponent<UiButtonPressMotion>() : null;
+            if (motion != null)
+                motion.BindRestFace(pageBg, PressSinkPx, 1f, 1f);
         }
 
         /// <summary>Prefab/default: Online page cream.</summary>

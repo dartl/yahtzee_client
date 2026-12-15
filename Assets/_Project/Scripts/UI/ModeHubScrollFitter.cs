@@ -14,6 +14,7 @@ namespace Yahtzee.UI
         private ContentSizeFitter _fitter;
         private VerticalLayoutGroup _layout;
         private int _attempts;
+        private float _fittedViewHeight = -1f;
 
         public static void Bind(ScrollRect scroll)
         {
@@ -25,6 +26,7 @@ namespace Yahtzee.UI
             fitter._fitter = scroll.content != null ? scroll.content.GetComponent<ContentSizeFitter>() : null;
             fitter._layout = scroll.content != null ? scroll.content.GetComponent<VerticalLayoutGroup>() : null;
             fitter._attempts = 0;
+            fitter._fittedViewHeight = -1f;
             fitter.enabled = true;
         }
 
@@ -35,8 +37,6 @@ namespace Yahtzee.UI
                 enabled = false;
                 return;
             }
-
-            Canvas.ForceUpdateCanvases();
 
             // Measure preferred height while top-anchored / PreferredSize so tall
             // layouts aren't under-reported after a previous centered stretch.
@@ -70,12 +70,24 @@ namespace Yahtzee.UI
                 _scroll.verticalNormalizedPosition = 1f;
             }
 
+            // Lock size after the first successful fit so PreferredSize doesn't thrash.
+            if (_fitter != null && needsScroll)
+            {
+                _fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+                _fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+            }
+
+            _fittedViewHeight = viewH;
             enabled = false;
         }
 
         private void OnRectTransformDimensionsChange()
         {
-            if (_scroll == null)
+            if (_scroll == null || _scroll.viewport == null)
+                return;
+            var viewH = _scroll.viewport.rect.height;
+            // Ignore 1px safe-area jitter that re-armed fitters every frame on phones.
+            if (_fittedViewHeight > 0f && Mathf.Abs(viewH - _fittedViewHeight) < 8f)
                 return;
             _attempts = 0;
             enabled = true;

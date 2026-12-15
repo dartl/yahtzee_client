@@ -27,7 +27,7 @@ namespace Yahtzee.UI
 
         private void Awake()
         {
-            UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
+            UiFactory.PaintMenuBackdrop((RectTransform)transform, MatchmakingSearchViewBuilder.PageBg);
             EnsureSearchView();
         }
 
@@ -46,7 +46,7 @@ namespace Yahtzee.UI
         /// <summary>Build queue UI while still in Online hub — no network search.</summary>
         public void Prewarm()
         {
-            UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
+            UiFactory.PaintMenuBackdrop((RectTransform)transform, MatchmakingSearchViewBuilder.PageBg);
             EnsureSearchView();
             MarkBuiltLocale();
         }
@@ -54,7 +54,7 @@ namespace Yahtzee.UI
         public override void Show()
         {
             UiFactory.EnsureScreenFillsCanvas((RectTransform)transform);
-            UiFactory.ApplyOpaqueMenuBackground((RectTransform)transform);
+            UiFactory.PaintMenuBackdrop((RectTransform)transform, MatchmakingSearchViewBuilder.PageBg);
             base.Show();
             if (NeedsLocaleRefresh)
             {

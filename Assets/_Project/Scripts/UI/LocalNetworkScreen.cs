@@ -241,13 +241,12 @@ namespace Yahtzee.UI
             if (label == null)
                 return;
 
-            UiFactory.StyleFigmaTmp(label, text, fontPx, ModeHubFactory.ExtraBold, TitleBlue, TextAlignmentOptions.Center, fontPx >= 36f ? -0.9f : -0.6f);
+            UiFactory.StyleFigmaTmp(label, text, ModeHubFactory.TitleSize, ModeHubFactory.ExtraBold, TitleBlue, TextAlignmentOptions.Center);
+            ModeHubFactory.StyleMenuTitle(label, centered: true);
+            label.color = TitleBlue;
             label.enableWordWrapping = wrap;
             label.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
             label.overflowMode = TextOverflowModes.Overflow;
-            // TMP lineSpacing is % of font size; match Figma leading (36→45 / 28→36).
-            var target = leadingPx / Mathf.Max(0.01f, fontPx);
-            label.lineSpacing = (target - 1.15f) * 100f;
         }
 
         private static void StyleSubtitle(TextMeshProUGUI label, string text)
@@ -255,13 +254,9 @@ namespace Yahtzee.UI
             if (label == null)
                 return;
 
-            UiFactory.StyleFigmaTmp(label, text, 17f, FontWeight.Medium, TextDark, TextAlignmentOptions.Center, 0.0166f);
-            var c = label.color;
-            c.a = 0.8f;
-            label.color = c;
-            label.enableWordWrapping = true;
-            label.textWrappingMode = TextWrappingModes.Normal;
-            label.lineSpacing = ((25.5f / 17f) - 1.15f) * 100f;
+            UiFactory.StyleFigmaTmp(label, text, ModeHubFactory.SubtitleSize, FontWeight.Medium, ModeHubFactory.Subtitle, TextAlignmentOptions.Center);
+            ModeHubFactory.StyleMenuSubtitle(label, centered: true);
+            label.color = ModeHubFactory.Subtitle;
         }
 
         private void OnScan()
@@ -909,17 +904,14 @@ namespace Yahtzee.UI
         {
             if (_titleText == null)
             {
-                _titleText = UiFactory.CreateFigmaLabel(transform, "Title", GameText.Get("ui.local_network.title"), 36f, FontWeight.Heavy, TitleBlue, TextAlignmentOptions.Center, -0.9f);
+                _titleText = UiFactory.CreateFigmaLabel(transform, "Title", GameText.Get("ui.local_network.title"), ModeHubFactory.TitleSize, FontWeight.Heavy, TitleBlue, TextAlignmentOptions.Center);
                 _titleText.textWrappingMode = TextWrappingModes.Normal;
             }
 
             if (_subtitleText == null)
             {
-                _subtitleText = UiFactory.CreateFigmaLabel(transform, "Subtitle", GameText.Get("ui.local_network.hint_create_or_scan"), 17f, FontWeight.Medium, TextDark, TextAlignmentOptions.Center, 0.0166f);
-                _subtitleText.textWrappingMode = TextWrappingModes.Normal;
-                var c = _subtitleText.color;
-                c.a = 0.8f;
-                _subtitleText.color = c;
+                _subtitleText = UiFactory.CreateFigmaLabel(transform, "Subtitle", GameText.Get("ui.local_network.hint_create_or_scan"), ModeHubFactory.SubtitleSize, FontWeight.Medium, ModeHubFactory.Subtitle, TextAlignmentOptions.Center);
+                ModeHubFactory.StyleMenuSubtitle(_subtitleText, centered: true);
             }
 
             if (statusText == null)
@@ -1108,15 +1100,15 @@ namespace Yahtzee.UI
             {
                 _titleText.gameObject.SetActive(true);
                 if (_bluetoothMode)
-                    StyleTitle(_titleText, GameText.Get("ui.bluetooth.title"), 36f, 45f, wrap: false);
+                    StyleTitle(_titleText, GameText.Get("ui.bluetooth.title"), ModeHubFactory.TitleSize, ModeHubFactory.TitleLine, wrap: false);
                 else if (hosting)
-                    StyleTitle(_titleText, GameText.Get("ui.local_network.room_open_title"), 28f, 36f, wrap: false);
+                    StyleTitle(_titleText, GameText.Get("ui.local_network.room_open_title"), ModeHubFactory.TitleSize, ModeHubFactory.TitleLine, wrap: true);
                 else if (scanningUi)
-                    StyleTitle(_titleText, GameText.Get("ui.local_network.open_rooms_title"), 36f, 45f, wrap: true);
+                    StyleTitle(_titleText, GameText.Get("ui.local_network.open_rooms_title"), ModeHubFactory.TitleSize, ModeHubFactory.TitleLine, wrap: true);
                 else if (guestLobby)
-                    StyleTitle(_titleText, GameText.Get("ui.local_network.waiting_host_short"), 28f, 36f, wrap: true);
+                    StyleTitle(_titleText, GameText.Get("ui.local_network.waiting_host_short"), ModeHubFactory.TitleSize, ModeHubFactory.TitleLine, wrap: true);
                 else
-                    StyleTitle(_titleText, GameText.Get("ui.local_network.title"), 36f, 45f, wrap: false);
+                    StyleTitle(_titleText, GameText.Get("ui.local_network.title"), ModeHubFactory.TitleSize, ModeHubFactory.TitleLine, wrap: false);
             }
 
             if (_subtitleText != null)
@@ -1224,13 +1216,11 @@ namespace Yahtzee.UI
             if (startMatchButton != null)
                 UiFactory.Place(startMatchButton.GetComponent<RectTransform>(), 0.085f, 0.13f, 0.915f, 0.205f);
 
+            PlaceMenuHeader(idleWifi || scanningUi || _bluetoothMode);
+
             if (_bluetoothMode)
             {
                 const float column = 0.053f;
-                if (_titleText != null)
-                    UiFactory.Place(_titleText.rectTransform, column, 0.86f, 1f - column, 0.94f);
-                if (_subtitleText != null)
-                    UiFactory.Place(_subtitleText.rectTransform, column, 0.76f, 1f - column, 0.855f);
                 if (startHostButton != null)
                     UiFactory.Place(startHostButton.GetComponent<RectTransform>(), column, 0.655f, 1f - column, 0.74f);
                 if (scanNetworkButton != null)
@@ -1244,10 +1234,11 @@ namespace Yahtzee.UI
             if ((hosting || guestLobby) && !_bluetoothMode)
             {
                 // Figma 87:53 — top stack, list grows down from "Игроки" (not vertically centered).
-                if (_titleText != null)
-                    UiFactory.Place(_titleText.rectTransform, 0.08f, 0.90f, 0.92f, 0.96f);
                 if (_ipLabelText != null)
-                    UiFactory.Place(_ipLabelText.rectTransform, 0.1f, 0.845f, 0.9f, 0.89f);
+                    ModeHubFactory.PlaceMenuBand(
+                        _ipLabelText.rectTransform,
+                        ModeHubFactory.PagePadTop + ModeHubFactory.TitleLine + 12f,
+                        24f);
                 if (_ipPill != null)
                     UiFactory.Place(_ipPill.GetComponent<RectTransform>(), 0.28f, 0.78f, 0.72f, 0.835f);
                 if (_rosterTitle != null)
@@ -1267,10 +1258,6 @@ namespace Yahtzee.UI
 
             if (scanningUi)
             {
-                if (_titleText != null)
-                    UiFactory.Place(_titleText.rectTransform, 0.08f, 0.76f, 0.92f, 0.94f);
-                if (_subtitleText != null)
-                    UiFactory.Place(_subtitleText.rectTransform, 0.12f, 0.69f, 0.88f, 0.76f);
                 if (scanNetworkButton != null)
                     UiFactory.Place(scanNetworkButton.GetComponent<RectTransform>(), 0.043f, 0.59f, 0.957f, 0.67f);
                 if (serverListContainer != null)
@@ -1278,10 +1265,6 @@ namespace Yahtzee.UI
                 return;
             }
 
-            if (_titleText != null)
-                UiFactory.Place(_titleText.rectTransform, 0.08f, 0.84f, 0.92f, 0.94f);
-            if (_subtitleText != null)
-                UiFactory.Place(_subtitleText.rectTransform, 0.12f, 0.74f, 0.88f, 0.84f);
             if (startHostButton != null)
                 UiFactory.Place(startHostButton.GetComponent<RectTransform>(), 0.043f, 0.64f, 0.957f, 0.72f);
             if (scanNetworkButton != null)
@@ -1290,6 +1273,28 @@ namespace Yahtzee.UI
                 UiFactory.Place(ipInputField.GetComponent<RectTransform>(), 0.043f, 0.36f, 0.957f, 0.43f);
             if (connectManualButton != null)
                 UiFactory.Place(connectManualButton.GetComponent<RectTransform>(), 0.043f, 0.26f, 0.957f, 0.34f);
+        }
+
+        private void PlaceMenuHeader(bool subtitleVisible)
+        {
+            if (_titleText != null)
+                ModeHubFactory.PlaceMenuBand(_titleText.rectTransform, ModeHubFactory.PagePadTop, ModeHubFactory.TitleLine);
+
+            if (_subtitleText == null || !subtitleVisible)
+                return;
+
+            ModeHubFactory.PlaceMenuBand(
+                _subtitleText.rectTransform,
+                ModeHubFactory.PagePadTop + ModeHubFactory.TitleLine + ModeHubFactory.HeaderGap,
+                ModeHubFactory.SubtitleLine);
+        }
+
+        private void OnRectTransformDimensionsChange()
+        {
+            if (!isActiveAndEnabled || _titleText == null)
+                return;
+
+            RefreshModeUi();
         }
 
         private void PlaceDeviceScroll(float xMin, float yMin, float xMax, float yMax)

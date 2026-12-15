@@ -151,8 +151,29 @@ namespace Yahtzee.UI
                 }
             }
 
+            var currentScale = _rect.localScale.x / Mathf.Max(0.0001f, _restScale.x);
+            var atRest = !_hovered
+                && !_pressed
+                && Mathf.Abs(currentScale - 1f) < 0.001f
+                && Mathf.Abs(_targetScale - 1f) < 0.001f
+                && Mathf.Abs(_posOffset) < 0.01f
+                && Mathf.Abs(_targetOffset) < 0.01f;
+            if (atRest)
+            {
+                if (_face != null)
+                {
+                    var c = _face.color;
+                    if (Mathf.Abs(c.r - _faceBase.r) > 0.002f
+                        || Mathf.Abs(c.g - _faceBase.g) > 0.002f
+                        || Mathf.Abs(c.b - _faceBase.b) > 0.002f
+                        || Mathf.Abs(c.a - _faceBase.a) > 0.002f)
+                        _face.color = _faceBase;
+                }
+                return;
+            }
+
             var nextScale = Mathf.Lerp(
-                _rect.localScale.x / Mathf.Max(0.0001f, _restScale.x),
+                currentScale,
                 _targetScale,
                 1f - Mathf.Exp(-lerpSpeed * Time.unscaledDeltaTime));
             _rect.localScale = _restScale * nextScale;

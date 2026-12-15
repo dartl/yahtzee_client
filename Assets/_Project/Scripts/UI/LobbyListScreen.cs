@@ -834,9 +834,9 @@ namespace Yahtzee.UI
             Stretch((RectTransform)_listRoot.transform);
             var rootLayout = _listRoot.GetComponent<VerticalLayoutGroup>();
             rootLayout.padding = new RectOffset(
-                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
-                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
-                Mathf.RoundToInt(UiFactory.FigmaPx(48f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadTop)),
                 Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
             rootLayout.spacing = UiFactory.FigmaPx(24f);
             rootLayout.childAlignment = TextAnchor.UpperCenter;
@@ -847,9 +847,10 @@ namespace Yahtzee.UI
 
             var title = UiFactory.CreateFigmaLabel(
                 _listRoot.transform, "Title", GameText.Get("ui.lobby.list_title"),
-                36f, LobbyChrome.ExtraBold, LobbyChrome.Accent, TextAlignmentOptions.Center, 0.1406f);
+                ModeHubFactory.TitleSize, LobbyChrome.ExtraBold, LobbyChrome.Accent, TextAlignmentOptions.Center);
+            ModeHubFactory.StyleMenuTitle(title, centered: true);
             var titleLe = title.gameObject.AddComponent<LayoutElement>();
-            titleLe.preferredHeight = UiFactory.FigmaPx(45f);
+            titleLe.preferredHeight = UiFactory.FigmaPx(ModeHubFactory.TitleLine);
             titleLe.minHeight = titleLe.preferredHeight;
 
             var filters = new GameObject("Filters", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
@@ -1290,9 +1291,9 @@ namespace Yahtzee.UI
             Stretch((RectTransform)_waitingRoot.transform);
             var layout = _waitingRoot.GetComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(
-                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
-                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
-                Mathf.RoundToInt(UiFactory.FigmaPx(56f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadTop)),
                 Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
             layout.spacing = UiFactory.FigmaPx(16f);
             layout.childAlignment = TextAnchor.UpperCenter;
@@ -1303,8 +1304,11 @@ namespace Yahtzee.UI
 
             var caption = UiFactory.CreateFigmaLabel(
                 _waitingRoot.transform, "WaitingTitle", GameText.Get("ui.lobby.waiting_title"),
-                36f, LobbyChrome.ExtraBold, LobbyChrome.Accent, TextAlignmentOptions.Center);
-            caption.gameObject.AddComponent<LayoutElement>().preferredHeight = UiFactory.FigmaPx(48f);
+                ModeHubFactory.TitleSize, LobbyChrome.ExtraBold, LobbyChrome.Accent, TextAlignmentOptions.Center);
+            ModeHubFactory.StyleMenuTitle(caption, centered: true);
+            var captionLe = caption.gameObject.AddComponent<LayoutElement>();
+            captionLe.preferredHeight = UiFactory.FigmaPx(ModeHubFactory.TitleLine);
+            captionLe.minHeight = captionLe.preferredHeight;
 
             _waitingLabel = UiFactory.CreateFigmaLabel(
                 _waitingRoot.transform, "WaitingBody", string.Empty,

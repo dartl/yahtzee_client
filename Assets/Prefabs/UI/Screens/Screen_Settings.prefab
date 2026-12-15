@@ -7455,7 +7455,6 @@ GameObject:
   - component: {fileID: 6081644486660671631}
   - component: {fileID: 6569782025036950083}
   - component: {fileID: 5785370884210753961}
-  - component: {fileID: 16132814565077507}
   m_Layer: 0
   m_Name: Screen_Settings
   m_TagString: Untagged
@@ -7535,18 +7534,6 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
---- !u!114 &16132814565077507
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4740837332134708614}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Yahtzee.UI.UiMotion/UiMotionRunner
 --- !u!1 &4745195531068819646
 GameObject:
   m_ObjectHideFlags: 0

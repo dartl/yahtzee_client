@@ -43,7 +43,7 @@ namespace Yahtzee.UI
         {
             var rect = screen as RectTransform;
             UiFactory.EnsureScreenFillsCanvas(rect);
-            UiFactory.ApplyOpaqueMenuBackground(rect);
+            UiFactory.PaintMenuBackdrop(rect, PageBg);
             var image = screen.GetComponent<Image>() ?? screen.gameObject.AddComponent<Image>();
             image.sprite = UiFactory.SolidSprite;
             image.type = Image.Type.Simple;

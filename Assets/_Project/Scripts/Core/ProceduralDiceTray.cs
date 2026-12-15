@@ -55,7 +55,7 @@ namespace Yahtzee.Core
         [SerializeField] private float wallHeight = 0.15f;
         [SerializeField] private float wallThickness = 0.08f;
         [Tooltip("Invisible collider height so dice cannot hop out. Must be > wallHeight.")]
-        [SerializeField] private float containmentHeight = 0.9f;
+        [SerializeField] private float containmentHeight = 2.4f;
         [SerializeField] [Range(0f, 0.2f)] private float bevelWidth;
         [SerializeField] [Range(0f, 1f)] private float neonHeightFactor = 0.55f;
         [SerializeField] private float neonThickness = 0.012f;
@@ -171,7 +171,7 @@ namespace Yahtzee.Core
             showRimBand = false;
             wallHeight = 0.18f;
             wallThickness = 0.13f;
-            containmentHeight = 0.95f;
+            containmentHeight = 2.4f;
             neonThickness = 0.02f;
             neonHeightFactor = 1f;
             EnsureHierarchy();
@@ -236,6 +236,9 @@ namespace Yahtzee.Core
         /// </summary>
         public void ClearCustomMargins()
         {
+            if (!useCustomMargins && autoSwitchMarginsByOrientation)
+                return;
+
             useCustomMargins = false;
             autoSwitchMarginsByOrientation = true;
             Rebuild();
@@ -317,9 +320,37 @@ namespace Yahtzee.Core
             return true;
         }
 
+        /// <summary>
+        /// Throw/rest playable AABB of the felt pit only (excludes the south keep shelf).
+        /// Prefer this over <see cref="TryGetInnerArea"/> for dice spawn, clamp, and settle.
+        /// </summary>
+        public bool TryGetPitArea(out Vector3 min, out Vector3 max)
+        {
+            min = default;
+            max = default;
+            if (!_hasFloor)
+                return TryGetInnerArea(out min, out max);
+
+            min = _lastPit.Bl;
+            max = _lastPit.Bl;
+            Encapsulate(ref min, ref max, _lastPit.Br);
+            Encapsulate(ref min, ref max, _lastPit.Tr);
+            Encapsulate(ref min, ref max, _lastPit.Tl);
+            min.y = floorY;
+            max.y = floorY;
+            return max.x > min.x + 0.05f && max.z > min.z + 0.05f;
+        }
+
         public bool TryGetCenter(out Vector3 center)
         {
             center = default;
+            if (TryGetPitArea(out var min, out var max))
+            {
+                center = (min + max) * 0.5f;
+                center.y = floorY;
+                return true;
+            }
+
             if (!_hasBounds)
                 return false;
 
@@ -339,6 +370,12 @@ namespace Yahtzee.Core
             corners[2] = _lastPit.Tr;
             corners[3] = _lastPit.Tl;
             return true;
+        }
+
+        private static void Encapsulate(ref Vector3 min, ref Vector3 max, Vector3 point)
+        {
+            min = Vector3.Min(min, point);
+            max = Vector3.Max(max, point);
         }
 
         /// <summary>Full crate footprint including the keep band (BL, BR, TR, TL).</summary>
@@ -1188,7 +1225,8 @@ namespace Yahtzee.Core
         private void BuildColliders(FloorQuad quad)
         {
             var t = Mathf.Max(0.10f, wallThickness);
-            var guardH = Mathf.Max(WallHeight + 0.55f, containmentHeight);
+            // Tall invisible rails — dice loft above the visible wood, so guards must clear the hop.
+            var guardH = Mathf.Max(WallHeight + 1.6f, containmentHeight, 2.2f);
 
             // Playable floor + walls that sit OUTSIDE the pit so dice never spawn inside solids.
             Vector3 floorMin;
@@ -1309,8 +1347,11 @@ namespace Yahtzee.Core
                     continue;
 
                 body.position = Vector3.Lerp(p, clamped, 0.85f);
-                body.linearVelocity *= 0.35f;
-                body.angularVelocity *= 0.35f;
+                if (!body.isKinematic)
+                {
+                    body.linearVelocity *= 0.35f;
+                    body.angularVelocity *= 0.35f;
+                }
             }
         }
 

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using Yahtzee.Audio;
 
 namespace Yahtzee.Core
 {
@@ -37,6 +38,7 @@ namespace Yahtzee.Core
         private static DicePhysicsController _active;
         private readonly GameObject[] _slots = new GameObject[5];
         private readonly KeptDie[] _keptOrder = new KeptDie[5];
+        private readonly System.Collections.Generic.Queue<GameObject> _pool = new System.Collections.Generic.Queue<GameObject>(8);
         private PhysicsMaterial _surface;
         private PhysicsMaterial _dieSurface;
         private Vector3 _landingPoint;
@@ -44,6 +46,7 @@ namespace Yahtzee.Core
         private int _generation;
         private int _seenLayout;
         private GameBoardController _board;
+        private ProceduralDiceTray _tray;
 
         public static void EnsurePhysicsRaycaster()
         {
@@ -120,6 +123,7 @@ namespace Yahtzee.Core
         {
             _generation++;
             ClearDice();
+            DiceThrowPresets.ResetMatchCounters();
         }
 
         public void ShowSettledDice(int[] values)
@@ -137,7 +141,7 @@ namespace Yahtzee.Core
             if (right.sqrMagnitude < 0.0001f)
                 right = Vector3.right;
             right.Normalize();
-            var spacing = DiceWorldScale * 1.35f;
+            var spacing = DiceWorldScale * 1.55f;
 
             for (var index = 0; index < values.Length && index < _slots.Length; index++)
             {
@@ -150,8 +154,12 @@ namespace Yahtzee.Core
                 var body = die.GetComponent<Rigidbody>();
                 if (body != null)
                 {
-                    body.linearVelocity = Vector3.zero;
-                    body.angularVelocity = Vector3.zero;
+                    if (!body.isKinematic)
+                    {
+                        body.linearVelocity = Vector3.zero;
+                        body.angularVelocity = Vector3.zero;
+                    }
+
                     body.useGravity = false;
                     body.interpolation = RigidbodyInterpolation.None;
                     body.isKinematic = true;
@@ -247,8 +255,17 @@ namespace Yahtzee.Core
             var generation = ++_generation;
             ReleaseUnheld();
             ApplyTableSurface();
+            CacheTray();
+            // Keep held dice on the scoring-correct procedural mesh (FBX axes were wrong).
+            RefreshDieMeshes();
 
-            var spacing = DiceWorldScale * 1.35f;
+            var held = HeldMask();
+            // Seed locks throw RNG only — animation itself is real PhysX hand-toss playback.
+            var seed = DiceThrowPresets.ResolveSeed(finalValues, held, out _, out _);
+            if (seed != 0)
+                UnityEngine.Random.InitState(seed);
+
+            var spacing = DiceWorldScale * 1.55f;
             var bodies = new Rigidbody[finalValues.Length];
             var spawns = new Vector3[finalValues.Length];
             var toss = BuildToss();
@@ -263,7 +280,7 @@ namespace Yahtzee.Core
 
                 if (_slots[index] != null)
                 {
-                    DestroyDie(_slots[index]);
+                    ReturnDie(_slots[index]);
                     _slots[index] = null;
                 }
 
@@ -271,51 +288,55 @@ namespace Yahtzee.Core
                 lateral = Mathf.Clamp(lateral, -maxLateral, maxLateral);
                 var position = toss.Origin + toss.Across * lateral;
                 position.y = toss.Height;
-                var trayForSpawn = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
-                if (trayForSpawn != null && trayForSpawn.TryGetInnerArea(out var sMin, out var sMax))
+                if (TryGetPlayablePit(out var sMin, out var sMax))
                 {
-                    var spawnPad = DiceWorldScale * 0.7f;
-                    position.x = Mathf.Clamp(position.x, sMin.x + spawnPad, sMax.x - spawnPad);
-                    position.z = Mathf.Clamp(position.z, sMin.z + spawnPad, sMax.z - spawnPad);
+                    var spawnPadX = DiceWorldScale * 0.7f;
+                    var spawnPadNorth = DiceWorldScale * 0.55f;
+                    var spawnPadSouth = Mathf.Max(DiceWorldScale * 0.65f, (sMax.z - sMin.z) * 0.06f);
+                    position.x = Mathf.Clamp(position.x, sMin.x + spawnPadX, sMax.x - spawnPadX);
+                    // Keep spawn on the south lip — do not allow clamp to drag dice north.
+                    position.z = Mathf.Clamp(position.z, sMin.z + spawnPadSouth, sMin.z + spawnPadSouth + (sMax.z - sMin.z) * 0.08f);
                 }
 
                 spawns[index] = position;
                 var launchRotation = UnityEngine.Random.rotation;
-                var die = Instantiate(dicePrefab, position, launchRotation);
+                var die = RentDie(position, launchRotation);
                 die.transform.localScale = Vector3.one * DiceWorldScale;
                 ProceduralDiceVisual.EnsureOn(die);
 
                 var selectable = die.GetComponent<DieSelectable>();
                 if (selectable == null)
                     selectable = die.AddComponent<DieSelectable>();
+                selectable.Disarm();
                 selectable.dieIndex = index;
-                selectable.isSelected = false;
 
                 var rb = die.GetComponent<Rigidbody>();
                 if (rb != null)
                 {
                     rb.mass = 1f;
                     rb.linearDamping = 0.08f;
-                    rb.angularDamping = 0.1f;
+                    rb.angularDamping = 0.12f;
+                    rb.detectCollisions = true;
                     rb.isKinematic = false;
                     rb.useGravity = true;
-                    rb.linearVelocity = Vector3.zero;
-                    rb.angularVelocity = Vector3.zero;
+                    rb.position = position;
                     rb.rotation = launchRotation;
+                    // Continuous avoids tunneling through tall invisible tray rails on lofted throws.
                     rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                     rb.interpolation = RigidbodyInterpolation.Interpolate;
                     rb.WakeUp();
+                    ThrowDie(rb);
                 }
+
+                die.transform.SetPositionAndRotation(position, launchRotation);
 
                 ApplyDieSurface(die.GetComponent<BoxCollider>());
                 EnsureFaceDigits(die);
-                Physics.SyncTransforms();
-                if (rb != null)
-                    ThrowDie(rb);
-
                 bodies[index] = rb;
                 _slots[index] = die;
             }
+
+            Physics.SyncTransforms();
 
             var thrown = false;
             for (var index = 0; index < bodies.Length; index++)
@@ -327,7 +348,6 @@ namespace Yahtzee.Core
             if (!thrown)
                 return;
 
-            // Precompute a throw that lands flat (face-up) with the rolled values, then play it.
             await CalculateFlatThrowAndPlay(bodies, spawns, finalValues, generation);
         }
 
@@ -356,7 +376,8 @@ namespace Yahtzee.Core
             var best = track;
             var bestPenalty = LandingPenalty(track, bodies);
 
-            for (var attempt = 1; attempt < 14 && bestPenalty > 0; attempt++)
+            // Re-roll until landings are clean (no stacks) or attempts are exhausted.
+            for (var attempt = 1; attempt < 10 && bestPenalty > 0; attempt++)
             {
                 if (this == null || generation != _generation)
                 {
@@ -373,7 +394,10 @@ namespace Yahtzee.Core
                     bestPenalty = penalty;
                 }
 
-                // Spread work across frames to avoid a long hitch.
+                // Stop early once there is no overlap / mid-air stack cost.
+                if (bestPenalty < 80)
+                    break;
+
                 yield return null;
             }
 
@@ -446,12 +470,12 @@ namespace Yahtzee.Core
 
             var last = track.Count - 1;
             var restY = TableRestY();
-            var minDistance = DiceWorldScale * 1.02f;
+            var minDistance = DiceWorldScale * 1.08f;
             var penalty = 0;
-            var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
+            CacheTray();
             Vector3 trayMin = default;
             Vector3 trayMax = default;
-            var hasTray = tray != null && tray.TryGetInnerArea(out trayMin, out trayMax);
+            var hasTray = TryGetPlayablePit(out trayMin, out trayMax);
             var trayCenter = hasTray ? (trayMin + trayMax) * 0.5f : Vector3.zero;
 
             for (var index = 0; index < bodies.Length; index++)
@@ -462,9 +486,9 @@ namespace Yahtzee.Core
                 var point = track.Positions[index][last];
                 // Must rest on the felt — mid-air / stacked landings are invalid.
                 if (point.y > restY + DiceWorldScale * 0.12f)
-                    penalty += 260;
-                if (point.y > restY + DiceWorldScale * 0.35f)
-                    penalty += 420;
+                    penalty += 500;
+                if (point.y > restY + DiceWorldScale * 0.28f)
+                    penalty += 700;
                 if (point.y < restY - DiceWorldScale)
                     penalty += 400;
 
@@ -484,12 +508,13 @@ namespace Yahtzee.Core
                         || point.z < trayMin.z + pad || point.z > trayMax.z - pad)
                         penalty += 350;
 
-                    // Prefer landings near the pit center; extra cost for drifting north of center.
-                    var toCenter = point - trayCenter;
-                    toCenter.y = 0f;
-                    penalty += Mathf.RoundToInt(toCenter.magnitude * 55f);
-                    if (point.z > trayCenter.z)
-                        penalty += Mathf.RoundToInt((point.z - trayCenter.z) * 120f);
+                    // Prefer extreme south landings; heavily punish anything toward the score sheet.
+                    var southTargetZ = trayMin.z + DiceWorldScale * 0.7f;
+                    var northDrift = point.z - southTargetZ;
+                    if (northDrift > 0f)
+                        penalty += Mathf.RoundToInt(northDrift * 220f);
+                    var xDrift = Mathf.Abs(point.x - trayCenter.x);
+                    penalty += Mathf.RoundToInt(xDrift * 25f);
                 }
                 else if (_board != null && !_board.KeepsDie(point, DiceWorldScale * 0.45f))
                 {
@@ -501,8 +526,17 @@ namespace Yahtzee.Core
                     if (bodies[other] == null || track.Positions[other] == null)
                         continue;
 
-                    if (HorizontalDistance(point, track.Positions[other][last]) < minDistance)
-                        penalty += 25;
+                    var otherPoint = track.Positions[other][last];
+                    var sep = HorizontalDistance(point, otherPoint);
+                    if (sep < minDistance)
+                    {
+                        // Hard reject stacked / intersecting landings.
+                        penalty += 900;
+                        if (sep < DiceWorldScale * 0.85f)
+                            penalty += 600;
+                        if (Mathf.Abs(point.y - otherPoint.y) > DiceWorldScale * 0.2f)
+                            penalty += 800;
+                    }
                 }
 
                 for (var slot = 0; slot < _slots.Length; slot++)
@@ -511,7 +545,7 @@ namespace Yahtzee.Core
                         continue;
 
                     if (HorizontalDistance(point, _slots[slot].transform.position) < minDistance)
-                        penalty += 25;
+                        penalty += 500;
                 }
             }
 
@@ -534,16 +568,18 @@ namespace Yahtzee.Core
         private Vector3 ThrowOrigin(float height)
         {
             var origin = _hasLanding ? _landingPoint : spawnPoint != null ? spawnPoint.position : Vector3.zero;
-            var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
-            if (tray != null && tray.TryGetCenter(out var trayCenter))
+            CacheTray();
+            // Always south pit lip — never tray center (center reads as “from the top” on camera).
+            if (TryGetPlayablePit(out var min, out var max))
             {
-                origin.x = trayCenter.x;
-                origin.z = trayCenter.z;
+                var southClear = Mathf.Max(DiceWorldScale * 0.65f, (max.z - min.z) * 0.06f);
+                origin.x = (min.x + max.x) * 0.5f;
+                origin.z = min.z + southClear;
             }
-            else if (_board != null && _board.TryPitCenter(out var pit))
+            else if (_board != null && _board.TryPitArea(out var bMin, out var bMax))
             {
-                origin.x = pit.x;
-                origin.z = pit.z;
+                origin.x = (bMin.x + bMax.x) * 0.5f;
+                origin.z = bMin.z + DiceWorldScale * 0.65f;
             }
 
             origin.y = height;
@@ -626,10 +662,10 @@ namespace Yahtzee.Core
 
         private float TableRestYForScale(float scale)
         {
+            CacheTray();
             var feltY = 0f;
-            var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
-            if (tray != null)
-                feltY = tray.FeltSurfaceY;
+            if (_tray != null)
+                feltY = _tray.FeltSurfaceY;
             else if (tableCollider != null)
                 feltY = tableCollider.bounds.max.y;
             return feltY + scale * 0.5f;
@@ -645,7 +681,7 @@ namespace Yahtzee.Core
         private ThrowTrack RecordThrow(Rigidbody[] bodies)
         {
             var step = SimStep;
-            var maxSteps = Mathf.Clamp(Mathf.CeilToInt(MaxSimSeconds / step), 40, 200);
+            var maxSteps = Mathf.Clamp(Mathf.CeilToInt(1.2f / step), 24, 80);
             var positions = new Vector3[bodies.Length][];
             var rotations = new Quaternion[bodies.Length][];
             for (var index = 0; index < bodies.Length; index++)
@@ -658,14 +694,19 @@ namespace Yahtzee.Core
                 rotations[index] = new Quaternion[maxSteps + 1];
                 positions[index][0] = body.position;
                 rotations[index][0] = body.rotation;
+                body.collisionDetectionMode = CollisionDetectionMode.Discrete;
             }
 
             var previousMode = Physics.simulationMode;
             Physics.simulationMode = SimulationMode.Script;
             var count = 1;
             var calmSteps = 0;
-            var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
+            CacheTray();
+            var tray = _tray;
             var pad = DiceWorldScale * 0.55f;
+            var restY = TableRestY();
+            var linRest = Mathf.Sqrt(RestLinearSqr);
+            var angRest = Mathf.Sqrt(RestAngularSqr);
             try
             {
                 Physics.SyncTransforms();
@@ -673,20 +714,18 @@ namespace Yahtzee.Core
                 {
                     Physics.Simulate(step);
                     var resting = true;
-                    var restY = TableRestY();
                     for (var index = 0; index < bodies.Length; index++)
                     {
                         var body = bodies[index];
                         if (body == null)
                             continue;
 
-                        // Keep the recorded path inside the tray — no fly-out then teleport.
                         if (tray != null)
                             DiceRoller.TryClampInsideTray(body, tray, pad);
 
                         positions[index][count] = body.position;
                         rotations[index][count] = body.rotation;
-                        if (!DiceRoller.IsSettled(body, Mathf.Sqrt(RestLinearSqr), Mathf.Sqrt(RestAngularSqr)))
+                        if (!DiceRoller.IsSettled(body, linRest, angRest))
                             resting = false;
                         if (body.position.y > restY + DiceWorldScale * 0.28f)
                             resting = false;
@@ -696,7 +735,7 @@ namespace Yahtzee.Core
                     if (resting)
                     {
                         calmSteps++;
-                        if (calmSteps >= 12)
+                        if (calmSteps >= 8)
                             break;
                     }
                     else
@@ -719,6 +758,151 @@ namespace Yahtzee.Core
             };
         }
 
+        private ThrowTrack ExpandPresetTrack(DiceThrowTrack preset, Rigidbody[] bodies)
+        {
+            var positions = new Vector3[bodies.Length][];
+            var rotations = new Quaternion[bodies.Length][];
+            var channel = 0;
+            for (var index = 0; index < bodies.Length; index++)
+            {
+                if (bodies[index] == null)
+                    continue;
+                if (channel >= preset.dieCount)
+                    break;
+
+                positions[index] = new Vector3[preset.sampleCount];
+                rotations[index] = new Quaternion[preset.sampleCount];
+                for (var sample = 0; sample < preset.sampleCount; sample++)
+                {
+                    positions[index][sample] = preset.GetPosition(channel, sample);
+                    rotations[index][sample] = preset.GetRotation(channel, sample);
+                }
+
+                channel++;
+            }
+
+            return new ThrowTrack
+            {
+                Positions = positions,
+                Rotations = rotations,
+                Count = preset.sampleCount,
+                Step = preset.step
+            };
+        }
+
+        private void OffsetTrackToTray(ThrowTrack track)
+        {
+            CacheTray();
+            var offsetX = 0f;
+            var offsetZ = 0f;
+            var feltY = 0f;
+            var hasFelt = false;
+            if (TryGetPlayablePit(out var min, out var max))
+            {
+                offsetX = (min.x + max.x) * 0.5f;
+                offsetZ = (min.z + max.z) * 0.5f;
+                feltY = _tray != null ? _tray.FeltSurfaceY : 0f;
+                hasFelt = true;
+            }
+
+            // Procedural tracks are authored with felt at y=0; lift to the live tray felt.
+            if (track.Positions == null)
+                return;
+
+            for (var die = 0; die < track.Positions.Length; die++)
+            {
+                var samples = track.Positions[die];
+                if (samples == null)
+                    continue;
+                for (var sample = 0; sample < track.Count && sample < samples.Length; sample++)
+                {
+                    var pos = samples[sample];
+                    pos.x += offsetX;
+                    pos.z += offsetZ;
+                    if (hasFelt)
+                        pos.y += feltY;
+                    samples[sample] = pos;
+                }
+            }
+        }
+
+        private void CacheTray()
+        {
+            if (_tray == null)
+                _tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
+        }
+
+        private void RefreshDieMeshes()
+        {
+            for (var index = 0; index < _slots.Length; index++)
+            {
+                if (_slots[index] != null)
+                    ProceduralDiceVisual.EnsureOn(_slots[index]);
+            }
+        }
+
+        /// <summary>Felt pit AABB only — excludes the south keep shelf band.</summary>
+        private bool TryGetPlayablePit(out Vector3 min, out Vector3 max)
+        {
+            CacheTray();
+            if (_tray != null && _tray.TryGetPitArea(out min, out max))
+                return true;
+
+            if (_board != null && _board.TryPitArea(out min, out max))
+                return true;
+
+            min = default;
+            max = default;
+            return false;
+        }
+
+        private GameObject RentDie(Vector3 position, Quaternion rotation)
+        {
+            GameObject die = null;
+            while (_pool.Count > 0 && die == null)
+                die = _pool.Dequeue();
+
+            if (die == null)
+            {
+                die = Instantiate(dicePrefab, position, rotation);
+            }
+            else
+            {
+                die.transform.SetPositionAndRotation(position, rotation);
+                die.SetActive(true);
+            }
+
+            die.layer = gameObject.layer;
+            return die;
+        }
+
+        private void ReturnDie(GameObject die)
+        {
+            if (die == null)
+                return;
+
+            var body = die.GetComponent<Rigidbody>();
+            if (body != null)
+            {
+                if (!body.isKinematic)
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                }
+
+                body.detectCollisions = false;
+                body.isKinematic = true;
+                body.useGravity = false;
+            }
+
+            var selectable = die.GetComponent<DieSelectable>();
+            if (selectable != null)
+                selectable.Disarm();
+
+            die.SetActive(false);
+            _pool.Enqueue(die);
+        }
+
         private static void BakeLandedFaces(ThrowTrack track, Rigidbody[] bodies, int[] finalValues)
         {
             if (track.Count <= 0)
@@ -730,11 +914,13 @@ namespace Yahtzee.Core
                 if (bodies[index] == null || track.Rotations[index] == null)
                     continue;
 
-                var desired = finalValues[index];
-                var landed = UpFaceValue(track.Rotations[index][last]);
-                var faceShift = Quaternion.FromToRotation(LocalFace(desired), LocalFace(landed));
+                var desired = Mathf.Clamp(finalValues[index], 1, 6);
+                var landedRot = track.Rotations[index][last];
+                var yaw = DiceThrowPresets.ExtractYawDegrees(landedRot);
+                var desiredEnd = DiceThrowPresets.FlatFaceRotation(desired, yaw);
+                var delta = Quaternion.Inverse(landedRot) * desiredEnd;
                 for (var sample = 0; sample < track.Count; sample++)
-                    track.Rotations[index][sample] = track.Rotations[index][sample] * faceShift;
+                    track.Rotations[index][sample] = track.Rotations[index][sample] * delta;
             }
         }
 
@@ -756,6 +942,7 @@ namespace Yahtzee.Core
         {
             var duration = (track.Count - 1) * track.Step;
             var elapsed = 0f;
+            var lastImpactSample = -8;
             while (elapsed < duration)
             {
                 if (this == null || generation != _generation)
@@ -764,7 +951,9 @@ namespace Yahtzee.Core
                     yield break;
                 }
 
-                PoseAtSample(bodies, track, elapsed / track.Step);
+                var sample = elapsed / track.Step;
+                PoseAtSample(bodies, track, sample);
+                PlayThrowImpacts(bodies, track, sample, ref lastImpactSample);
                 yield return null;
                 elapsed += Mathf.Min(Time.deltaTime, PlaybackStepCap);
             }
@@ -773,9 +962,66 @@ namespace Yahtzee.Core
             {
                 SettleSelectable(bodies, track, track.Count - 1);
                 AssignShelfPoints();
+                done.TrySetResult(true);
+            }
+            else
+            {
+                done.TrySetResult(false);
+            }
+        }
+
+        private static void PlayThrowImpacts(Rigidbody[] bodies, ThrowTrack track, float sample, ref int lastImpactSample)
+        {
+            var index = Mathf.Clamp(Mathf.FloorToInt(sample), 1, track.Count - 1);
+            if (index <= lastImpactSample || index - lastImpactSample < 3)
+                return;
+
+            var trayHit = false;
+            var diceHit = false;
+            var strength = 0f;
+            for (var die = 0; die < bodies.Length; die++)
+            {
+                if (bodies[die] == null || track.Positions[die] == null)
+                    continue;
+
+                var previous = track.Positions[die][index - 1];
+                var current = track.Positions[die][index];
+                var fall = previous.y - current.y;
+                if (fall > DiceWorldScale * 0.08f && current.y <= previous.y && current.y < previous.y + DiceWorldScale)
+                {
+                    var next = index + 1 < track.Count ? track.Positions[die][index + 1] : current;
+                    if (next.y >= current.y - DiceWorldScale * 0.01f && fall > strength)
+                    {
+                        trayHit = true;
+                        strength = fall;
+                    }
+                }
             }
 
-            done.TrySetResult(true);
+            for (var a = 0; a < bodies.Length; a++)
+            {
+                if (bodies[a] == null || track.Positions[a] == null)
+                    continue;
+                for (var b = a + 1; b < bodies.Length; b++)
+                {
+                    if (bodies[b] == null || track.Positions[b] == null)
+                        continue;
+
+                    var previousGap = Vector3.Distance(track.Positions[a][index - 1], track.Positions[b][index - 1]);
+                    var currentGap = Vector3.Distance(track.Positions[a][index], track.Positions[b][index]);
+                    if (currentGap < DiceWorldScale * 1.15f && currentGap < previousGap - DiceWorldScale * 0.02f)
+                        diceHit = true;
+                }
+            }
+
+            if (!trayHit && !diceHit)
+                return;
+
+            lastImpactSample = index;
+            if (diceHit)
+                GameAudio.PlayDiceClick(Mathf.Clamp01(strength / DiceWorldScale + 0.35f));
+            if (trayHit)
+                GameAudio.PlayDiceTrayHit(Mathf.Clamp01(strength / (DiceWorldScale * 0.45f)));
         }
 
         private static void PoseAtSample(Rigidbody[] bodies, ThrowTrack track, float sample)
@@ -808,8 +1054,12 @@ namespace Yahtzee.Core
                     body.interpolation = RigidbodyInterpolation.None;
                 }
 
-                body.position = Vector3.Lerp(track.Positions[index][index0], track.Positions[index][index1], blend);
-                body.rotation = Quaternion.Slerp(track.Rotations[index][index0], track.Rotations[index][index1], blend);
+                var pos = Vector3.Lerp(track.Positions[index][index0], track.Positions[index][index1], blend);
+                var rot = Quaternion.Slerp(track.Rotations[index][index0], track.Rotations[index][index1], blend);
+                // Drive both transform and rigidbody — Arm()/renderers read the transform.
+                body.transform.SetPositionAndRotation(pos, rot);
+                body.position = pos;
+                body.rotation = rot;
             }
         }
 
@@ -819,14 +1069,26 @@ namespace Yahtzee.Core
                 return;
 
             var indexSample = Mathf.Clamp(sample, 0, track.Count - 1);
-            var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
+            // Prefer the controller cache; fall back once if the tray was rebuilt mid-match.
+            var tray = _active != null ? _active._tray : null;
+            if (tray == null)
+                tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
             Vector3 trayMin = default;
             Vector3 trayMax = default;
-            var hasTray = tray != null && tray.TryGetInnerArea(out trayMin, out trayMax);
+            var hasTray = false;
+            if (_active != null)
+                hasTray = _active.TryGetPlayablePit(out trayMin, out trayMax);
+            else if (tray != null)
+                hasTray = tray.TryGetPitArea(out trayMin, out trayMax);
             var feltY = tray != null ? tray.FeltSurfaceY : 0f;
             var restY = feltY + DiceWorldScale * 0.5f;
-            var pad = DiceWorldScale * 0.55f;
-            var minSep = DiceWorldScale * 0.98f;
+            var padX = DiceWorldScale * 0.55f;
+            var padNorth = DiceWorldScale * 0.45f;
+            // Extra clearance from the keep shelf mouth so dice never nestle into the south lip.
+            var padSouth = hasTray
+                ? Mathf.Max(DiceWorldScale * 0.95f, (trayMax.z - trayMin.z) * 0.12f)
+                : DiceWorldScale * 0.95f;
+            var minSep = DiceWorldScale * 1.05f;
 
             // Keep the natural scatter from physics — only seat on felt and unstick overlaps.
             var rests = new Vector3[bodies.Length];
@@ -839,13 +1101,13 @@ namespace Yahtzee.Core
                 var rest = track.Positions[index][indexSample];
                 if (hasTray)
                 {
-                    rest.x = Mathf.Clamp(rest.x, trayMin.x + pad, trayMax.x - pad);
-                    rest.z = Mathf.Clamp(rest.z, trayMin.z + pad, trayMax.z - pad);
+                    rest.x = Mathf.Clamp(rest.x, trayMin.x + padX, trayMax.x - padX);
+                    rest.z = Mathf.Clamp(rest.z, trayMin.z + padSouth, trayMax.z - padNorth);
                 }
 
                 rest.y = restY;
                 rests[index] = rest;
-                // Keep the simulated landing rotation — no end snap/straighten twist.
+                // Tracks are authored/baked flat on a face — keep that pose (no straighten snap).
                 rots[index] = track.Rotations[index][indexSample];
             }
 
@@ -877,10 +1139,10 @@ namespace Yahtzee.Core
                         rests[j] += delta * push;
                         if (hasTray)
                         {
-                            rests[i].x = Mathf.Clamp(rests[i].x, trayMin.x + pad, trayMax.x - pad);
-                            rests[i].z = Mathf.Clamp(rests[i].z, trayMin.z + pad, trayMax.z - pad);
-                            rests[j].x = Mathf.Clamp(rests[j].x, trayMin.x + pad, trayMax.x - pad);
-                            rests[j].z = Mathf.Clamp(rests[j].z, trayMin.z + pad, trayMax.z - pad);
+                            rests[i].x = Mathf.Clamp(rests[i].x, trayMin.x + padX, trayMax.x - padX);
+                            rests[i].z = Mathf.Clamp(rests[i].z, trayMin.z + padSouth, trayMax.z - padNorth);
+                            rests[j].x = Mathf.Clamp(rests[j].x, trayMin.x + padX, trayMax.x - padX);
+                            rests[j].z = Mathf.Clamp(rests[j].z, trayMin.z + padSouth, trayMax.z - padNorth);
                         }
 
                         rests[i].y = restY;
@@ -895,6 +1157,7 @@ namespace Yahtzee.Core
                 if (body == null || track.Positions[index] == null)
                     continue;
 
+                body.transform.SetPositionAndRotation(rests[index], rots[index]);
                 body.position = rests[index];
                 body.rotation = rots[index];
                 var selectable = body.GetComponent<DieSelectable>();
@@ -932,7 +1195,7 @@ namespace Yahtzee.Core
                 if (_slots[index] == null || IsHeld(_slots[index]))
                     continue;
 
-                DestroyDie(_slots[index]);
+                ReturnDie(_slots[index]);
                 _slots[index] = null;
             }
         }
@@ -949,28 +1212,21 @@ namespace Yahtzee.Core
         {
             var across = Vector3.right;
             var halfWidth = 0.8f;
-            // Release above the pit — real dice fall/tumble into the tray, not hang at the rim.
-            var height = TableRestY() + 0.85f;
+            // Low hand dump — just above the pit so dice stay on-camera in the tray.
+            var height = TableRestY() + 0.55f;
             var origin = new Vector3(0f, height, 0f);
 
-            var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
-            if (tray != null && tray.TryGetInnerArea(out var trayMin, out var trayMax))
+            CacheTray();
+            // PERMANENT: release above the south pit lip (keep shelf side). Never mid/north.
+            if (TryGetPlayablePit(out var trayMin, out var trayMax))
             {
                 var depth = Mathf.Max(0.2f, trayMax.z - trayMin.z);
-                height = tray.FeltSurfaceY + Mathf.Clamp(depth * 0.85f, 0.7f, 1.15f);
-                origin = new Vector3(
-                    (trayMin.x + trayMax.x) * 0.5f,
-                    height,
-                    (trayMin.z + trayMax.z) * 0.5f - depth * 0.08f);
-                halfWidth = (trayMax.x - trayMin.x) * 0.32f;
-                across = Vector3.right;
-            }
-            else if (_board != null && _board.TryPitArea(out var min, out var max))
-            {
-                var depth = Mathf.Max(0.2f, max.z - min.z);
-                height = TableRestY() + 0.85f;
-                origin = new Vector3((min.x + max.x) * 0.5f, height, (min.z + max.z) * 0.5f - depth * 0.08f);
-                halfWidth = (max.x - min.x) * 0.32f;
+                var feltY = _tray != null ? _tray.FeltSurfaceY : TableRestY() - DiceWorldScale * 0.5f;
+                height = feltY + Mathf.Clamp(depth * 0.70f, 0.58f, 0.95f);
+                var southClear = Mathf.Max(DiceWorldScale * 0.65f, depth * 0.06f);
+                var releaseZ = trayMin.z + southClear;
+                origin = new Vector3((trayMin.x + trayMax.x) * 0.5f, height, releaseZ);
+                halfWidth = (trayMax.x - trayMin.x) * 0.28f;
                 across = Vector3.right;
             }
             else if (spawnPoint != null)
@@ -997,13 +1253,18 @@ namespace Yahtzee.Core
         {
             var config = YahtzeeConfig.Current;
             var target = rb.position;
-            var tray = UnityEngine.Object.FindAnyObjectByType<ProceduralDiceTray>();
-            if (tray != null && tray.TryGetInnerArea(out var tMin, out var tMax))
+            CacheTray();
+            if (TryGetPlayablePit(out var tMin, out var tMax))
             {
+                var depth = Mathf.Max(0.2f, tMax.z - tMin.z);
+                var feltY = _tray != null ? _tray.FeltSurfaceY : TableRestY() - DiceWorldScale * 0.5f;
+                var southClear = Mathf.Max(DiceWorldScale * 0.65f, depth * 0.06f);
+                // PERMANENT: aim as far south (−Z) as the pit allows — above keep, never score-sheet north.
+                var aimZ = tMin.z + southClear;
                 target = new Vector3(
-                    (tMin.x + tMax.x) * 0.5f + UnityEngine.Random.Range(-0.1f, 0.1f),
-                    tray.FeltSurfaceY,
-                    (tMin.z + tMax.z) * 0.5f + UnityEngine.Random.Range(-0.08f, 0.08f));
+                    (tMin.x + tMax.x) * 0.5f + UnityEngine.Random.Range(-0.10f, 0.10f),
+                    feltY,
+                    aimZ + UnityEngine.Random.Range(0f, depth * 0.04f));
             }
             else if (_board != null && _board.TryPitCenter(out var pit))
             {
@@ -1011,9 +1272,9 @@ namespace Yahtzee.Core
             }
 
             rb.linearDamping = 0.08f;
-            rb.angularDamping = 0.1f;
-            var speed = Mathf.Clamp(config.ThrowForce * 0.38f, 1.6f, 2.8f) * UnityEngine.Random.Range(0.9f, 1.1f);
-            var torque = Mathf.Clamp(config.TorqueForce * 3.6f, 12f, 18f) * UnityEngine.Random.Range(0.85f, 1.15f);
+            rb.angularDamping = 0.12f;
+            var speed = Mathf.Clamp(config.ThrowForce * 0.40f, 1.7f, 2.7f) * UnityEngine.Random.Range(0.94f, 1.06f);
+            var torque = Mathf.Clamp(config.TorqueForce * 3.0f, 9.5f, 14.5f) * UnityEngine.Random.Range(0.92f, 1.08f);
             DiceRoller.ThrowLikeHand(rb, target, speed, torque);
         }
 
@@ -1043,10 +1304,10 @@ namespace Yahtzee.Core
                 };
             }
 
-            // Felt: enough grip to stop, not so sticky that dice freeze stacked.
-            _surface.bounciness = 0.18f;
-            _surface.dynamicFriction = 0.55f;
-            _surface.staticFriction = 0.62f;
+            // Felt/wood: very low bounce so dice don't leap out of the small tray.
+            _surface.bounciness = 0.08f;
+            _surface.dynamicFriction = 0.62f;
+            _surface.staticFriction = 0.7f;
             collider.sharedMaterial = _surface;
         }
 
@@ -1064,9 +1325,9 @@ namespace Yahtzee.Core
                 };
             }
 
-            _dieSurface.bounciness = 0.12f;
-            _dieSurface.dynamicFriction = 0.35f;
-            _dieSurface.staticFriction = 0.4f;
+            _dieSurface.bounciness = 0.07f;
+            _dieSurface.dynamicFriction = 0.4f;
+            _dieSurface.staticFriction = 0.45f;
             collider.sharedMaterial = _dieSurface;
         }
 
@@ -1179,6 +1440,12 @@ namespace Yahtzee.Core
                 _active = null;
             _generation++;
             ClearDice();
+            while (_pool.Count > 0)
+            {
+                var pooled = _pool.Dequeue();
+                if (pooled != null)
+                    Destroy(pooled);
+            }
         }
 
         public static Quaternion Straighten(Quaternion rotation)
@@ -1221,6 +1488,14 @@ namespace Yahtzee.Core
             _active._board.LetDieCrossShelf(die);
         }
 
+        public static void BlockDieAtShelf(Collider die)
+        {
+            if (_active == null || _active._board == null)
+                return;
+
+            _active._board.BlockDieAtShelf(die);
+        }
+
         public static Vector3 OpenPit(DieSelectable self, Vector3 home)
         {
             if (_active == null || self == null)
@@ -1232,22 +1507,31 @@ namespace Yahtzee.Core
         private Vector3 ChooseOpenPit(DieSelectable self, Vector3 home)
         {
             home.y = self.PitRestHeight;
-            if (PitIsClear(self, home))
+            CacheTray();
+            if (!TryGetPlayablePit(out var min, out var max)
+                && (_board == null || !_board.TryPitArea(out min, out max)))
                 return home;
 
-            if (_board == null || !_board.TryPitArea(out var min, out var max))
-                return home;
-
-            var pad = DiceWorldScale * 0.55f;
-            var x0 = min.x + pad;
-            var x1 = max.x - pad;
-            var z0 = min.z + pad;
-            var z1 = max.z - pad;
+            var padX = DiceWorldScale * 0.55f;
+            var padNorth = DiceWorldScale * 0.45f;
+            var padSouth = Mathf.Max(DiceWorldScale * 0.95f, (max.z - min.z) * 0.12f);
+            var x0 = min.x + padX;
+            var x1 = max.x - padX;
+            var z0 = min.z + padSouth;
+            var z1 = max.z - padNorth;
             if (x1 < x0 || z1 < z0)
+                return ClampToPit(home, x0, x1, z0, z1);
+
+            // Reject stale homes that landed on the keep shelf lip.
+            var homeInPit = home.x >= x0 && home.x <= x1 && home.z >= z0 && home.z <= z1;
+            if (homeInPit && PitIsClear(self, home))
                 return home;
 
+            var searchHome = homeInPit
+                ? home
+                : new Vector3((x0 + x1) * 0.5f, home.y, (z0 + z1) * 0.5f);
             var step = DiceWorldScale * 1.05f;
-            var best = home;
+            var best = ClampToPit(searchHome, x0, x1, z0, z1);
             var bestScore = float.MaxValue;
             var found = false;
             for (var z = z0; z <= z1 + 0.001f; z += step)
@@ -1258,7 +1542,7 @@ namespace Yahtzee.Core
                     if (!PitIsClear(self, candidate))
                         continue;
 
-                    var score = (candidate - home).sqrMagnitude;
+                    var score = (candidate - searchHome).sqrMagnitude;
                     if (score >= bestScore)
                         continue;
 
@@ -1287,6 +1571,13 @@ namespace Yahtzee.Core
             }
 
             return best;
+        }
+
+        private static Vector3 ClampToPit(Vector3 point, float x0, float x1, float z0, float z1)
+        {
+            point.x = Mathf.Clamp(point.x, x0, x1);
+            point.z = Mathf.Clamp(point.z, z0, z1);
+            return point;
         }
 
         private bool PitIsClear(DieSelectable self, Vector3 point)
@@ -1327,7 +1618,7 @@ namespace Yahtzee.Core
         {
             if (value < 1 || value > 6)
                 throw new ArgumentOutOfRangeException(nameof(value), value, "Грань кубика должна быть от 1 до 6.");
-            return DiceRoller.LocalFaceNormals[value];
+            return DiceRoller.FaceNormal(value);
         }
 
         private void ClearDice()
@@ -1337,29 +1628,14 @@ namespace Yahtzee.Core
                 if (_slots[index] == null)
                     continue;
 
-                DestroyDie(_slots[index]);
+                ReturnDie(_slots[index]);
                 _slots[index] = null;
             }
         }
 
-        private static void DestroyDie(GameObject die)
+        private void DestroyDie(GameObject die)
         {
-            if (die == null)
-                return;
-
-            var body = die.GetComponent<Rigidbody>();
-            if (body != null)
-            {
-                if (!body.isKinematic)
-                {
-                    body.linearVelocity = Vector3.zero;
-                    body.angularVelocity = Vector3.zero;
-                }
-
-                body.detectCollisions = false;
-            }
-
-            Destroy(die);
+            ReturnDie(die);
         }
     }
 }

@@ -27,7 +27,8 @@ namespace Yahtzee.Editor
             "Assets/_Project/Resources/fonts/Noto/NotoSansJP-Regular SDF.asset",
             "Assets/_Project/Resources/fonts/Noto/NotoSansKR-Regular SDF.asset",
             "Assets/_Project/Resources/fonts/Noto/NotoSansSC-Regular SDF.asset",
-            "Assets/_Project/Resources/fonts/Noto/NotoSansDevanagari-Regular SDF.asset"
+            "Assets/_Project/Resources/fonts/Noto/NotoSansDevanagari-Regular SDF.asset",
+            "Assets/_Project/Resources/fonts/Noto/NotoSansThai-Regular SDF.asset"
         };
 
         private static readonly string[] CjkPaths =
@@ -66,6 +67,11 @@ namespace Yahtzee.Editor
             {
                 "Assets/_Project/Resources/fonts/Noto/NotoSansDevanagari-Regular SDF.asset",
                 "Assets/_Project/Resources/fonts/Noto/NotoSansDevanagari-Bold SDF.asset"
+            },
+            new[]
+            {
+                "Assets/_Project/Resources/fonts/Noto/NotoSansThai-Regular SDF.asset",
+                "Assets/_Project/Resources/fonts/Noto/NotoSansThai-Bold SDF.asset"
             }
         };
 

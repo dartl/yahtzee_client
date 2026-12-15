@@ -53,6 +53,7 @@ namespace Yahtzee.UI
         private bool _quickMatchBusy;
         private bool _chromeReady;
         private Vector2 _chromeScalerRef;
+        private float _chromeCanvasWidth;
 
         private void HandleLocaleChanged()
         {
@@ -85,7 +86,7 @@ namespace Yahtzee.UI
             if (NeedsLocaleRefresh)
                 _chromeReady = false;
             var fullLayout = !_chromeReady || NeedsChromeRebuild();
-            EnsureMenuChrome(force: false);
+            EnsureMenuChrome(force: fullLayout);
             var profile = GetComponent<MainMenuController>();
             if (profile != null)
                 profile.RefreshMenuChrome(fullLayout: fullLayout);
@@ -111,7 +112,11 @@ namespace Yahtzee.UI
             var scaler = canvas.GetComponent<UnityEngine.UI.CanvasScaler>();
             if (scaler == null)
                 return false;
-            return scaler.referenceResolution != _chromeScalerRef;
+            if (scaler.referenceResolution != _chromeScalerRef)
+                return true;
+
+            var canvasRect = canvas.transform as RectTransform;
+            return canvasRect != null && Mathf.Abs(canvasRect.rect.width - _chromeCanvasWidth) > 1f;
         }
 
         private void CacheScalerRef()
@@ -119,6 +124,8 @@ namespace Yahtzee.UI
             var canvas = GetComponentInParent<Canvas>();
             var scaler = canvas != null ? canvas.GetComponent<UnityEngine.UI.CanvasScaler>() : null;
             _chromeScalerRef = scaler != null ? scaler.referenceResolution : Vector2.zero;
+            var canvasRect = canvas != null ? canvas.transform as RectTransform : null;
+            _chromeCanvasWidth = canvasRect != null ? canvasRect.rect.width : 0f;
         }
 
         private void EnsureOnlineButton()

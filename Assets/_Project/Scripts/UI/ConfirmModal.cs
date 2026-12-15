@@ -127,11 +127,8 @@ namespace Yahtzee.UI
 
         private void LateUpdate()
         {
-            if (!isActiveAndEnabled || card == null)
-                return;
-            if (_fitFrame == Time.frameCount)
-                return;
-            FitNow();
+            // Fit once on open (and from Bind/Show). Re-fitting every frame rebuilt rounded sprites.
+            enabled = false;
         }
 
         private static void Wire(Button button, UnityAction action)

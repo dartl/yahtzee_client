@@ -58,15 +58,98 @@ namespace Yahtzee.UI
             }
 
             if (keep != null)
+            {
+                ApplySharedMenuHeader(keep.transform);
                 return keep;
+            }
 
             DestroyLegacy(screen);
 
             var baked = LoadBakedSearchView(screen);
             if (baked != null)
+            {
+                ApplySharedMenuHeader(baked.transform);
                 return baked;
+            }
 
-            return Build(screen).GetComponent<MatchmakingSearchView>();
+            var built = Build(screen).GetComponent<MatchmakingSearchView>();
+            ApplySharedMenuHeader(built.transform);
+            return built;
+        }
+
+        private static void ApplySharedMenuHeader(Transform root)
+        {
+            if (root == null)
+                return;
+
+            var column = root.Find("Column");
+            var columnLayout = column != null ? column.GetComponent<VerticalLayoutGroup>() : null;
+            if (columnLayout != null)
+            {
+                columnLayout.padding = new RectOffset(
+                    Px(ModeHubFactory.PagePadX),
+                    Px(ModeHubFactory.PagePadX),
+                    Px(ModeHubFactory.PagePadTop),
+                    columnLayout.padding.bottom);
+            }
+
+            // Design: online-count badge sits top-right, titles stay centered under it.
+            var queueRow = column != null ? column.Find("QueueRow") : null;
+            if (queueRow != null)
+                queueRow.SetAsFirstSibling();
+
+            var titleBlock = column != null ? column.Find("TitleBlock") : null;
+            if (titleBlock != null && queueRow != null)
+                titleBlock.SetSiblingIndex(1);
+
+            var labels = root.GetComponentsInChildren<TextMeshProUGUI>(true);
+            TextMeshProUGUI titleLabel = null;
+            TextMeshProUGUI subtitleLabel = null;
+            for (var i = 0; i < labels.Length; i++)
+            {
+                if (labels[i] == null)
+                    continue;
+                if (labels[i].name == "Title" && titleLabel == null)
+                    titleLabel = labels[i];
+                else if (labels[i].name == "Subtitle" && subtitleLabel == null)
+                    subtitleLabel = labels[i];
+            }
+
+            if (titleLabel != null)
+            {
+                ModeHubFactory.StyleMenuTitle(titleLabel, centered: true);
+                var titleLe = titleLabel.GetComponent<LayoutElement>() ?? titleLabel.gameObject.AddComponent<LayoutElement>();
+                titleLe.preferredHeight = PxF(ModeHubFactory.TitleLine);
+                titleLe.minHeight = titleLe.preferredHeight;
+            }
+
+            if (subtitleLabel != null)
+            {
+                ModeHubFactory.StyleMenuSubtitle(subtitleLabel, centered: true);
+                var subtitleLe = subtitleLabel.GetComponent<LayoutElement>() ?? subtitleLabel.gameObject.AddComponent<LayoutElement>();
+                subtitleLe.preferredHeight = PxF(ModeHubFactory.SubtitleLine);
+                subtitleLe.minHeight = subtitleLe.preferredHeight;
+            }
+
+            FitQueueBadge(column != null ? column.Find("QueueRow/QueueBadge") : null);
+
+            if (titleBlock != null)
+            {
+                var blockLayout = titleBlock.GetComponent<VerticalLayoutGroup>();
+                if (blockLayout != null)
+                {
+                    blockLayout.spacing = PxF(ModeHubFactory.HeaderGap);
+                    blockLayout.padding = new RectOffset(0, 0, 0, 0);
+                    blockLayout.childAlignment = TextAnchor.UpperCenter;
+                }
+
+                var blockLe = titleBlock.GetComponent<LayoutElement>();
+                if (blockLe != null)
+                {
+                    blockLe.preferredHeight = PxF(ModeHubFactory.HeaderHeight);
+                    blockLe.minHeight = blockLe.preferredHeight;
+                }
+            }
         }
 
         private static bool IsCurrentChrome(Transform root)
@@ -162,7 +245,11 @@ namespace Yahtzee.UI
             column.transform.SetParent(root.transform, false);
             UiFactory.Stretch(column.GetComponent<RectTransform>());
             var col = column.GetComponent<VerticalLayoutGroup>();
-            col.padding = new RectOffset(Px(24), Px(24), Px(48), Px(40));
+            col.padding = new RectOffset(
+                Px(ModeHubFactory.PagePadX),
+                Px(ModeHubFactory.PagePadX),
+                Px(ModeHubFactory.PagePadTop),
+                Px(40));
             col.spacing = 0f;
             col.childAlignment = TextAnchor.UpperCenter;
             col.childControlWidth = true;
@@ -365,6 +452,7 @@ namespace Yahtzee.UI
             rowLayout.padding = new RectOffset(0, 0, 0, Px(32));
 
             var badge = BuildPillBadge(row.transform, "QueueBadge", badgeH, 16, 6, 8);
+            FitQueueBadge(badge.transform);
 
             var dotGo = new GameObject("Dot", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             dotGo.layer = badge.layer;
@@ -397,6 +485,59 @@ namespace Yahtzee.UI
             labelLe.minHeight = labelLe.preferredHeight;
 
             return (row, dotImg, label);
+        }
+
+        public static void FitQueueBadge(Transform badge)
+        {
+            if (badge == null)
+                return;
+
+            var layout = badge.GetComponent<HorizontalLayoutGroup>();
+            var width = layout != null ? layout.padding.left + layout.padding.right : 0f;
+            var spacing = layout != null ? layout.spacing : 0f;
+            var gaps = 0;
+            for (var i = 0; i < badge.childCount; i++)
+            {
+                var child = badge.GetChild(i);
+                if (child == null || !child.gameObject.activeSelf)
+                    continue;
+
+                if (gaps > 0)
+                    width += spacing;
+                gaps++;
+
+                var label = child.GetComponent<TextMeshProUGUI>();
+                if (label != null)
+                {
+                    width += label.preferredWidth;
+                    continue;
+                }
+
+                var childLayout = child.GetComponent<LayoutElement>();
+                if (childLayout != null && childLayout.preferredWidth > 0f)
+                    width += childLayout.preferredWidth;
+                else if (child is RectTransform childRect)
+                    width += childRect.rect.width;
+            }
+
+            var element = badge.GetComponent<LayoutElement>() ?? badge.gameObject.AddComponent<LayoutElement>();
+            element.preferredWidth = Mathf.Ceil(width);
+            element.minWidth = element.preferredWidth;
+            element.flexibleWidth = 0f;
+
+            var height = element.preferredHeight > 0f ? element.preferredHeight : PxF(30f);
+            var round = UiFactory.EnsureRoundedImage(badge.gameObject);
+            round.SetStretchToRect(true);
+            round.Configure(height * 0.5f, Mathf.Max(32, Mathf.CeilToInt(width)), Mathf.Max(16, Mathf.CeilToInt(height)), false);
+
+            var image = badge.GetComponent<Image>();
+            if (image != null)
+            {
+                image.preserveAspect = false;
+                image.type = Image.Type.Sliced;
+                // Match the rounded-sprite supersample so the capsule ends stay round.
+                image.pixelsPerUnitMultiplier = 8f;
+            }
         }
 
         private static void BuildFlexSpacer(Transform parent, string name)
@@ -474,53 +615,45 @@ namespace Yahtzee.UI
 
         private static (TextMeshProUGUI title, TextMeshProUGUI subtitle) BuildTitleBlock(Transform parent)
         {
-            // 33 title + 4 gap + 24 subtitle + 24 section margin.
             var block = new GameObject("TitleBlock", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
             block.layer = parent.gameObject.layer;
             block.transform.SetParent(parent, false);
             var le = block.GetComponent<LayoutElement>();
-            le.preferredHeight = Px(33f + 4f + 24f + 24f);
+            le.preferredHeight = PxF(ModeHubFactory.HeaderHeight);
             le.minHeight = le.preferredHeight;
             le.flexibleWidth = 1f;
             var layout = block.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = Px(4);
+            layout.spacing = PxF(ModeHubFactory.HeaderGap);
             layout.childAlignment = TextAnchor.UpperCenter;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
-            layout.padding = new RectOffset(0, 0, 0, Px(24));
 
             var title = UiFactory.CreateFigmaLabel(
                 block.transform,
                 "Title",
                 GameText.Get("ui.matchmaking.title_quick"),
-                26f,
+                ModeHubFactory.TitleSize,
                 ModeHubFactory.ExtraBold,
                 Title,
-                TextAlignmentOptions.Center,
-                0.0508f);
-            title.enableWordWrapping = false;
-            title.overflowMode = TextOverflowModes.Overflow;
-            ApplyLineHeight(title, 26f, 32.5f);
+                TextAlignmentOptions.Center);
+            ModeHubFactory.StyleMenuTitle(title, centered: true);
             var titleLe = title.gameObject.AddComponent<LayoutElement>();
-            titleLe.preferredHeight = Px(33);
+            titleLe.preferredHeight = PxF(ModeHubFactory.TitleLine);
             titleLe.minHeight = titleLe.preferredHeight;
 
             var subtitle = UiFactory.CreateFigmaLabel(
                 block.transform,
                 "Subtitle",
                 GameText.Get("ui.matchmaking.subtitle_searching"),
-                16f,
-                FontWeight.SemiBold,
+                ModeHubFactory.SubtitleSize,
+                FontWeight.Medium,
                 Subtitle,
-                TextAlignmentOptions.Center,
-                0.0156f);
-            subtitle.enableWordWrapping = false;
-            subtitle.overflowMode = TextOverflowModes.Overflow;
-            ApplyLineHeight(subtitle, 16f, 24f);
+                TextAlignmentOptions.Center);
+            ModeHubFactory.StyleMenuSubtitle(subtitle, centered: true);
             var subtitleLe = subtitle.gameObject.AddComponent<LayoutElement>();
-            subtitleLe.preferredHeight = Px(24);
+            subtitleLe.preferredHeight = PxF(ModeHubFactory.SubtitleLine);
             subtitleLe.minHeight = subtitleLe.preferredHeight;
 
             return (title, subtitle);

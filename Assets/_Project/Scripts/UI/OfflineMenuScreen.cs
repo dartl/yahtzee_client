@@ -45,7 +45,7 @@ namespace Yahtzee.UI
             base.Show();
             var rect = (RectTransform)transform;
             UiFactory.EnsureScreenFillsCanvas(rect);
-            UiFactory.ApplyOpaqueMenuBackground(rect);
+            UiFactory.PaintMenuBackdrop(rect, ModeHubFactory.PageBgOffline);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
             if (NeedsLocaleRefresh)
@@ -64,6 +64,8 @@ namespace Yahtzee.UI
             if (_passPanel != null)
                 HidePassPanel(_passPanel);
 
+            var hub = transform.Find("ModeHub") as RectTransform;
+            ModeHubFactory.Rebuild(hub);
             UiMotion.PopIn(transform);
         }
 
@@ -229,6 +231,9 @@ namespace Yahtzee.UI
 
             _passPanel.SetActive(true);
             _passPanel.transform.SetAsLastSibling();
+            ModeHubFactory.Rebuild(_passPanel.transform as RectTransform);
+            var passHub = _passPanel.transform.Find("PassPlayHub") as RectTransform;
+            ModeHubFactory.Rebuild(passHub);
         }
 
         private static void OpenTable(bool bluetooth)

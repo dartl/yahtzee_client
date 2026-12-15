@@ -41,7 +41,7 @@ namespace Yahtzee.UI
             base.Show();
             var rect = (RectTransform)transform;
             UiFactory.EnsureScreenFillsCanvas(rect);
-            UiFactory.ApplyOpaqueMenuBackground(rect);
+            UiFactory.PaintMenuBackdrop(rect, ModeHubFactory.PageBgOnline);
             UiFactory.FitCanvas(GetComponentInParent<Canvas>());
 
             if (NeedsLocaleRefresh)
@@ -50,6 +50,8 @@ namespace Yahtzee.UI
             if (!_built)
                 Prewarm();
 
+            var hub = transform.Find("ModeHub") as RectTransform;
+            ModeHubFactory.Rebuild(hub);
             UiMotion.PopIn(transform);
         }
 

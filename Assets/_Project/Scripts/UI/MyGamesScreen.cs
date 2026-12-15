@@ -62,7 +62,20 @@ namespace Yahtzee.UI
         private void Build()
         {
             var content = UiFactory.BeginScrollForm(transform, out var scroll);
-            UiFactory.AddMenuTitle(content, GameText.Get("ui.lobby.my_games"), GameText.Get("ui.lobby.create_subtitle"));
+            var scrollRect = scroll.transform as RectTransform;
+            if (scrollRect != null)
+                UiFactory.Stretch(scrollRect);
+            var formLayout = content.GetComponent<VerticalLayoutGroup>();
+            formLayout.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadTop)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadBottom)));
+            formLayout.childAlignment = TextAnchor.UpperCenter;
+            ModeHubFactory.CreateCenteredMenuHeader(
+                content,
+                GameText.Get("ui.lobby.my_games"),
+                GameText.Get("ui.lobby.create_subtitle"));
 
             _status = UiFactory.CreateLabel(content, "Status", string.Empty, 22, TextAnchor.MiddleCenter);
             _status.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -90,6 +103,10 @@ namespace Yahtzee.UI
             back.onClick.AddListener(ReturnToOnline);
 
             UiFactory.FinalizeMenuForm(scroll);
+            formLayout.childAlignment = TextAnchor.UpperCenter;
+            var fitter = scroll.GetComponent<MenuFormFitter>();
+            if (fitter != null)
+                fitter.enabled = false;
             MarkBuiltLocale();
         }
 

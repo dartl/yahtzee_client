@@ -16,8 +16,82 @@ namespace Yahtzee.UI
 
         private UIScreen _currentScreen;
 
+        private bool _fontsReady;
+        private bool _startRequested;
+        private bool _bootStarted;
+
         private void Awake()
         {
+            // Canvas scale in the scene is 0. Repair it before any screen lays out,
+            // including the frames spent waiting for a language font pack.
+            var canvas = GetComponentInParent<Canvas>();
+            UiFactory.RepairCanvas(canvas);
+            if (canvas != null && canvas.GetComponent<SafeAreaFit>() == null)
+                canvas.gameObject.AddComponent<SafeAreaFit>();
+
+            StartCoroutine(BootSequence());
+        }
+
+        private System.Collections.IEnumerator BootSequence()
+        {
+            // Paint the loading screen before screen creation and prewarm hitch the first frame.
+            ShowBootLoading();
+            yield return null;
+
+            if (!LanguageFontPacks.EnsureInstalled(GameLocale.Current))
+            {
+                var load = LanguageFontPacks.EnsureAsync(GameLocale.Current);
+                while (!load.IsCompleted)
+                    yield return null;
+            }
+
+            BootUi();
+        }
+
+        private void ShowBootLoading()
+        {
+            UIThemeConfig.ResolveFromResources();
+            GameText.Reload();
+            var loading = EnsureLoadingScreen();
+            HideSceneMenuUntilBoot();
+            if (loading == null)
+                return;
+
+            loading.Show();
+            loading.SetProgress(0.04f);
+            _currentScreen = loading;
+        }
+
+        private void HideSceneMenuUntilBoot()
+        {
+            var canvas = GetComponentInParent<Canvas>();
+            var root = canvas != null ? canvas.transform : transform;
+            var menu = root.Find("Screen_MainMenu");
+            if (menu != null && menu.gameObject.activeSelf)
+                menu.gameObject.SetActive(false);
+        }
+
+        private LoadingScreen EnsureLoadingScreen()
+        {
+            if (screens == null)
+                screens = new List<UIScreen>();
+
+            for (var index = 0; index < screens.Count; index++)
+            {
+                if (screens[index] is LoadingScreen existing)
+                    return existing;
+            }
+
+            var created = CreateRuntimeScreen<LoadingScreen>("Screen_Loading");
+            screens.Add(created);
+            return created;
+        }
+
+        private void BootUi()
+        {
+            if (_fontsReady)
+                return;
+            _fontsReady = true;
             // Resolve Classic Clean theme/skin configs before any UI/3D paint.
             UIThemeConfig.ResolveFromResources();
             BoardSkinConfig.ResolveFromResources();
@@ -30,8 +104,6 @@ namespace Yahtzee.UI
             ApplyLocaleDirection();
             var canvas = GetComponentInParent<Canvas>();
             UiFactory.RepairCanvas(canvas);
-            if (canvas != null && canvas.GetComponent<SafeAreaFit>() == null)
-                canvas.gameObject.AddComponent<SafeAreaFit>();
             DicePhysicsController.EnsurePhysicsRaycaster();
             // Menu boot only: pose the shared 3D table once. Dice-zone rebuilds stay on GameplayScreen.
             GameplayScreen.ApplyMenuSceneCamera();
@@ -46,6 +118,7 @@ namespace Yahtzee.UI
             Instance = this;
             Stretch(GetComponent<RectTransform>());
             RebindScreensFromCanvas();
+            EnsureLoadingScreen();
             EnsureLocalNetworkScreen();
             EnsureLobbyListScreen();
             EnsureCustomLobbyScreen();
@@ -64,6 +137,9 @@ namespace Yahtzee.UI
 
             if (NetworkManager.Instance != null)
                 _ = NetworkManager.Instance.RefreshServiceStatusAsync();
+
+            if (_startRequested)
+                ShowInitialScreen();
         }
 
         /// <summary>
@@ -421,49 +497,88 @@ namespace Yahtzee.UI
 
         private void Start()
         {
+            _startRequested = true;
+            if (!_fontsReady)
+                return;
+
+            ShowInitialScreen();
+        }
+
+        private void ShowInitialScreen()
+        {
             if (!string.IsNullOrEmpty(NetworkManager.LastBanReason))
             {
                 HandleUserBanned(NetworkManager.LastBanReason);
                 return;
             }
 
+            if (_bootStarted)
+                return;
+
+            _bootStarted = true;
+            var loading = EnsureLoadingScreen();
+            SwitchToScreen(ScreenType.Loading);
+            if (loading != null)
+                loading.SetProgress(0.08f);
+            StartCoroutine(FinishBoot(loading));
+        }
+
+        private IEnumerator FinishBoot(LoadingScreen loading)
+        {
+            var started = Time.unscaledTime;
+            yield return PrewarmModeHubs(loading);
+
+            // Keep the indicator on screen long enough to read, even when prewarm is quick.
+            while (Time.unscaledTime - started < 0.8f)
+                yield return null;
+
+            if (loading != null)
+                loading.SetProgress(1f);
+            yield return null;
+
+            if (!string.IsNullOrEmpty(NetworkManager.LastBanReason))
+            {
+                HandleUserBanned(NetworkManager.LastBanReason);
+                yield break;
+            }
+
             SwitchToScreen(ScreenType.MainMenu);
-            StartCoroutine(PrewarmModeHubs());
         }
 
         /// <summary>
         /// Build Online/Offline hubs while the player is on Main Menu so the first
         /// submenu open does not hitch on Instantiates / Resources / layout.
         /// </summary>
-        private IEnumerator PrewarmModeHubs()
+        private IEnumerator PrewarmModeHubs(LoadingScreen loading)
         {
             yield return null;
             UiFactory.PreloadMenuIcons();
             ModeHubIcons.PreloadHubSet();
+            SetBootProgress(loading, 0.16f);
             yield return null;
 
             var online = GetScreen<OnlineMenuScreen>();
             if (online != null)
                 online.Prewarm();
-
+            SetBootProgress(loading, 0.28f);
             yield return null;
 
             var offline = GetScreen<OfflineMenuScreen>();
             if (offline != null)
                 offline.Prewarm();
-
+            SetBootProgress(loading, 0.4f);
             yield return null;
 
             // Offline→Gameplay entry: bot difficulty / handoff / pass panel off the click frame.
             var gameplay = GetScreen<GameplayScreen>();
             if (gameplay != null)
                 gameplay.PrewarmLocalOverlays();
-
+            SetBootProgress(loading, 0.52f);
             yield return null;
 
             if (offline != null)
                 offline.PrewarmPassPanel();
-
+            SetBootProgress(loading, 0.62f);
             yield return null;
 
             // Online mode destinations — UI chrome only, no queue/API calls.
@@ -472,15 +587,24 @@ namespace Yahtzee.UI
                 matchmaking.Prewarm();
             else
                 GetScreen<MatchmakingControllerUI>()?.Prewarm();
-
+            SetBootProgress(loading, 0.72f);
             yield return null;
 
             GetScreen<LobbyListScreen>()?.Prewarm();
+            SetBootProgress(loading, 0.8f);
             yield return null;
             GetScreen<LeaderboardScreen>()?.Prewarm();
+            SetBootProgress(loading, 0.88f);
             yield return null;
             GetScreen<CustomLobbyScreen>()?.Prewarm();
             GetScreen<MyGamesScreen>()?.Prewarm();
+            SetBootProgress(loading, 0.96f);
+        }
+
+        private static void SetBootProgress(LoadingScreen loading, float progress)
+        {
+            if (loading != null)
+                loading.SetProgress(progress);
         }
 
         private void OnDestroy()
@@ -530,17 +654,13 @@ namespace Yahtzee.UI
             // Heal uGUI Selectable registry once per transition (Hide skips a second sanitize).
             UiFactory.SanitizeSelectableRegistry();
 
-            if (_currentScreen != null && _currentScreen != selected)
-                _currentScreen.Hide(sanitizeRegistry: false);
-            else
+            // One screen at a time. Prewarm and the loading screen can leave siblings active,
+            // and those leftovers would otherwise cover the screen being opened.
+            for (var index = 0; index < screens.Count; index++)
             {
-                // Boot / rebind: ensure no leftover active siblings flash under the new screen.
-                for (var index = 0; index < screens.Count; index++)
-                {
-                    var screen = screens[index];
-                    if (screen != null && screen != selected && screen.gameObject.activeSelf)
-                        screen.Hide(sanitizeRegistry: false);
-                }
+                var screen = screens[index];
+                if (screen != null && screen != selected && screen.gameObject.activeSelf)
+                    screen.Hide(sanitizeRegistry: false);
             }
 
             // Shared canvas: gameplay sets Pilot 375×840; every other screen expects menu 1080.

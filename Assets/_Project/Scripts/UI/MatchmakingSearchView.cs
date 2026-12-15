@@ -157,6 +157,8 @@ namespace Yahtzee.UI
                 queueBadgeText.text = GameText.Get("ui.matchmaking.queue_now_one");
             else
                 queueBadgeText.text = GameText.Format("ui.matchmaking.queue_now_many", count.ToString());
+
+            MatchmakingSearchViewBuilder.FitQueueBadge(queueBadgeText.transform.parent);
         }
 
         public void SetTip(string message)
@@ -402,8 +404,8 @@ namespace Yahtzee.UI
             if (canvasSize.x < 8f || canvasSize.y < 8f)
                 return;
             if (_columnFitted
-                && Mathf.Abs(_fittedCanvas.x - canvasSize.x) < 0.5f
-                && Mathf.Abs(_fittedCanvas.y - canvasSize.y) < 0.5f
+                && Mathf.Abs(_fittedCanvas.x - canvasSize.x) < 8f
+                && Mathf.Abs(_fittedCanvas.y - canvasSize.y) < 8f
                 && !ColumnEscapesCanvas(column, canvasRt))
                 return;
 
@@ -435,12 +437,14 @@ namespace Yahtzee.UI
             _columnFitted = true;
         }
 
+        private static readonly Vector3[] CanvasCorners = new Vector3[4];
+        private static readonly Vector3[] ChildCorners = new Vector3[4];
+
         private static bool ColumnEscapesCanvas(RectTransform column, RectTransform canvasRt)
         {
-            var canvasCorners = new Vector3[4];
-            canvasRt.GetWorldCorners(canvasCorners);
-            var canvasBottom = Mathf.Min(canvasCorners[0].y, canvasCorners[1].y);
-            var canvasTop = Mathf.Max(canvasCorners[0].y, canvasCorners[1].y);
+            canvasRt.GetWorldCorners(CanvasCorners);
+            var canvasBottom = Mathf.Min(CanvasCorners[0].y, CanvasCorners[1].y);
+            var canvasTop = Mathf.Max(CanvasCorners[0].y, CanvasCorners[1].y);
 
             for (var i = 0; i < column.childCount; i++)
             {
@@ -448,10 +452,9 @@ namespace Yahtzee.UI
                 if (child == null || !child.gameObject.activeSelf)
                     continue;
 
-                var corners = new Vector3[4];
-                child.GetWorldCorners(corners);
-                var bottom = Mathf.Min(corners[0].y, corners[1].y);
-                var top = Mathf.Max(corners[0].y, corners[1].y);
+                child.GetWorldCorners(ChildCorners);
+                var bottom = Mathf.Min(ChildCorners[0].y, ChildCorners[1].y);
+                var top = Mathf.Max(ChildCorners[0].y, ChildCorners[1].y);
                 if (bottom < canvasBottom - 1f || top > canvasTop + 1f)
                     return true;
             }
@@ -469,10 +472,9 @@ namespace Yahtzee.UI
                 if (child == null || !child.gameObject.activeSelf)
                     continue;
 
-                var corners = new Vector3[4];
-                child.GetWorldCorners(corners);
-                minY = Mathf.Min(minY, corners[0].y, corners[1].y);
-                maxY = Mathf.Max(maxY, corners[0].y, corners[1].y);
+                child.GetWorldCorners(ChildCorners);
+                minY = Mathf.Min(minY, ChildCorners[0].y, ChildCorners[1].y);
+                maxY = Mathf.Max(maxY, ChildCorners[0].y, ChildCorners[1].y);
             }
 
             if (float.IsInfinity(minY) || float.IsInfinity(maxY))

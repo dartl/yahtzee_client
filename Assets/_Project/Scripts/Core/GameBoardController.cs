@@ -807,20 +807,34 @@ namespace Yahtzee.Core
             return cache;
         }
 
+        /// <summary>Allow a die to lerp onto the keep shelf (temporarily ignore the invisible lip wall).</summary>
         public void LetDieCrossShelf(Collider die)
+        {
+            SetShelfCollisionIgnored(die, true);
+        }
+
+        /// <summary>Restore the invisible keep-lip wall so thrown dice bounce off it.</summary>
+        public void BlockDieAtShelf(Collider die)
+        {
+            SetShelfCollisionIgnored(die, false);
+        }
+
+        private void SetShelfCollisionIgnored(Collider die, bool ignore)
         {
             if (die == null)
                 return;
 
             if (_shelfGate != null)
-                Physics.IgnoreCollision(die, _shelfGate, true);
+                Physics.IgnoreCollision(die, _shelfGate, ignore);
             if (_shelfRail != null)
-                Physics.IgnoreCollision(die, _shelfRail, true);
+                Physics.IgnoreCollision(die, _shelfRail, ignore);
         }
 
         private void PlaceShelfGate(float planeY, Vector3 midOnTable, float length, Vector3 along)
         {
-            const float gateHeight = 1.8f;
+            const float gateHeight = 2.6f;
+            // Thick enough that PhysX won't tunnel fast dice into the keep bay.
+            const float gateThickness = 0.14f;
             var gate = transform.Find("ShelfGate");
             if (gate == null)
             {
@@ -835,12 +849,19 @@ namespace Yahtzee.Core
             gate.gameObject.layer = GuardLayer;
             if (along.sqrMagnitude < 0.0001f)
                 along = Vector3.right;
-            var rotation = Quaternion.LookRotation(along.normalized, Vector3.up);
-            var center = new Vector3(midOnTable.x, planeY + gateHeight * 0.5f, midOnTable.z);
+            along.Normalize();
+            var rotation = Quaternion.LookRotation(along, Vector3.up);
+            // Nudge the wall slightly into the keep (-Z when along≈+X) so the pit-side face sits on the lip.
+            var intoKeep = Vector3.Cross(Vector3.up, along);
+            if (intoKeep.sqrMagnitude < 0.0001f)
+                intoKeep = Vector3.back;
+            intoKeep.Normalize();
+            var center = new Vector3(midOnTable.x, planeY + gateHeight * 0.5f, midOnTable.z)
+                         + intoKeep * (gateThickness * 0.5f);
             gate.SetPositionAndRotation(center, rotation);
             var lossy = transform.lossyScale;
             gate.localScale = new Vector3(
-                0.04f / Mathf.Max(0.0001f, Mathf.Abs(lossy.x)),
+                gateThickness / Mathf.Max(0.0001f, Mathf.Abs(lossy.x)),
                 gateHeight / Mathf.Max(0.0001f, Mathf.Abs(lossy.y)),
                 Mathf.Max(0.2f, length) / Mathf.Max(0.0001f, Mathf.Abs(lossy.z)));
             _shelfGate = gate.GetComponent<BoxCollider>();

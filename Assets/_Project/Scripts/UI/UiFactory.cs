@@ -1311,6 +1311,22 @@ namespace Yahtzee.UI
 		}
 	}
 
+        /// <summary>
+        /// Opaque menu backdrop in the screen page color. ApplyOpaqueMenuBackground
+        /// resets the backdrop to the menu cream, which leaves outline Back fills lighter.
+        /// </summary>
+        public static void PaintMenuBackdrop(RectTransform screen, Color color)
+        {
+            ApplyOpaqueMenuBackground(screen);
+            if (screen == null)
+                return;
+
+            var backdrop = screen.Find("MenuBackdrop");
+            var image = backdrop != null ? backdrop.GetComponent<Image>() : null;
+            if (image != null)
+                image.color = color;
+        }
+
         public static RectTransform BeginScrollForm(Transform parent, out ScrollRect scroll)
         {
 		//IL_003f: Unknown result type (might be due to invalid IL or missing references)

@@ -113,9 +113,9 @@ namespace Yahtzee.UI
             UiFactory.Stretch(root.GetComponent<RectTransform>());
             var rootLayout = root.GetComponent<VerticalLayoutGroup>();
             rootLayout.padding = new RectOffset(
-                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
-                Mathf.RoundToInt(UiFactory.FigmaPx(24f)),
-                Mathf.RoundToInt(UiFactory.FigmaPx(40f)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(ModeHubFactory.PagePadTop)),
                 Mathf.RoundToInt(UiFactory.FigmaPx(24f)));
             rootLayout.spacing = UiFactory.FigmaPx(24f);
             rootLayout.childAlignment = TextAnchor.UpperCenter;
@@ -128,12 +128,14 @@ namespace Yahtzee.UI
                 root.transform,
                 "Title",
                 GameText.Get("ui.mode_hub.leaders"),
-                36f,
+                ModeHubFactory.TitleSize,
                 LobbyChrome.ExtraBold,
                 LeaderboardChrome.Title,
                 TextAlignmentOptions.Center);
+            ModeHubFactory.StyleMenuTitle(title, centered: true);
             var titleLe = title.gameObject.AddComponent<LayoutElement>();
-            titleLe.preferredHeight = UiFactory.FigmaPx(45f);
+            titleLe.preferredHeight = UiFactory.FigmaPx(ModeHubFactory.TitleLine);
+            titleLe.minHeight = titleLe.preferredHeight;
             titleLe.flexibleWidth = 1f;
 
             var tabs = new GameObject("Tabs", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
@@ -270,6 +272,7 @@ namespace Yahtzee.UI
                 64f,
                 12f,
                 BackToMenu);
+            ModeCardChrome.ApplyBackOutline(backToMenuButton, LeaderboardChrome.PageBg);
 
             _built = true;
             MarkBuiltLocale();

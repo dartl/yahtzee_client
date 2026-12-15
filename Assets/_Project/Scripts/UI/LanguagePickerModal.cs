@@ -189,11 +189,8 @@ namespace Yahtzee.UI
 
         private void LateUpdate()
         {
-            if (!isActiveAndEnabled || card == null)
-                return;
-            if (_fitFrame == Time.frameCount)
-                return;
-            FitNow();
+            // Fit once when shown; continuous LateUpdate fit dirtied TMP + layout every frame.
+            enabled = false;
         }
 
         private void EnsureOptionButtons()

@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using Yahtzee.Audio;
@@ -24,6 +25,7 @@ namespace Yahtzee.UI
             UiFactory.EnsureScreenFillsCanvas(rect);
             UiFactory.ApplyOpaqueMenuBackground(rect);
             EnsureChrome();
+            LayoutChrome();
             UiMotion.PopIn(transform);
             _ = Reload();
         }
@@ -33,20 +35,54 @@ namespace Yahtzee.UI
             if (_list != null)
                 return;
 
-            UiFactory.CreateScreenHeader(transform, GameText.Get("ui.menu.customization"), GameText.Get("ui.customization.subtitle"));
+            var header = ModeHubFactory.CreateCenteredMenuHeader(
+                transform,
+                GameText.Get("ui.menu.customization"),
+                GameText.Get("ui.customization.subtitle"));
+            header.name = "Header";
             _status = UiFactory.CreateLabel(transform, "Status", string.Empty, 24, TextAnchor.MiddleCenter);
-            UiFactory.Place(_status.rectTransform, 0.08f, 0.82f, 0.92f, 0.9f);
 
             var listObject = new GameObject("List", typeof(RectTransform));
             listObject.layer = gameObject.layer;
             listObject.transform.SetParent(transform, false);
             _list = listObject.GetComponent<RectTransform>();
-            UiFactory.Place(_list, 0.08f, 0.16f, 0.92f, 0.81f);
 
             var back = UiFactory.CreateButton(transform, GameText.Get("ui.common.back"));
             UiFactory.StyleGlass(back);
             UiFactory.Place(back.GetComponent<RectTransform>(), 0.22f, 0.03f, 0.78f, 0.12f);
             back.onClick.AddListener(ReturnToMenu);
+            LayoutChrome();
+        }
+
+        private void OnRectTransformDimensionsChange()
+        {
+            if (_list != null)
+                LayoutChrome();
+        }
+
+        private void LayoutChrome()
+        {
+            var screen = transform as RectTransform;
+            if (screen == null || screen.rect.height < 8f || screen.rect.width < 8f)
+                return;
+
+            var header = transform.Find("Header") as RectTransform;
+            ModeHubFactory.PinMenuHeader(header);
+
+            var statusTop = ModeHubFactory.PagePadTop + ModeHubFactory.HeaderHeight + 16f;
+            if (_status != null)
+                ModeHubFactory.PlaceMenuBand(_status.rectTransform, statusTop, 24f);
+
+            if (_list == null)
+                return;
+
+            var pad = UiFactory.FigmaPx(ModeHubFactory.PagePadX);
+            var listTop = UiFactory.FigmaPx(statusTop + 24f + 12f);
+            var listBottom = screen.rect.height * 0.14f;
+            _list.anchorMin = new Vector2(pad / screen.rect.width, listBottom / screen.rect.height);
+            _list.anchorMax = new Vector2(1f - pad / screen.rect.width, 1f - listTop / screen.rect.height);
+            _list.offsetMin = Vector2.zero;
+            _list.offsetMax = Vector2.zero;
         }
 
         private async Task Reload()

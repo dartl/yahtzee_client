@@ -41,9 +41,7 @@ namespace Yahtzee.Editor
                     PlayerSettings.virtualRealitySplashScreen = splash;
             }
 
-            PlayerSettings.SplashScreen.show = true;
-            PlayerSettings.SplashScreen.showUnityLogo = false;
-            PlayerSettings.SplashScreen.backgroundColor = new Color(0.04f, 0.1f, 0.08f, 1f);
+            ApplyBootSplash();
             AssetDatabase.SaveAssets();
 
             var config = Resources.Load<YahtzeeConfig>("YahtzeeConfig");
@@ -51,6 +49,52 @@ namespace Yahtzee.Editor
             Debug.Log("YADZY store packaging applied. Privacy URL (current env): " + privacy
                 + " | Production privacy: https://yadzy.app/privacy.html"
                 + " | Open YADZY/Smoke Checklist before submit.");
+        }
+
+        private static void ApplyBootSplash()
+        {
+            var cream = new Color(0.9647059f, 0.95686275f, 0.93333334f, 1f);
+            PlayerSettings.SplashScreen.show = true;
+            PlayerSettings.SplashScreen.showUnityLogo = false;
+            PlayerSettings.SplashScreen.backgroundColor = cream;
+            PlayerSettings.SplashScreen.blurBackgroundImage = false;
+            PlayerSettings.SplashScreen.animationMode = PlayerSettings.SplashScreen.AnimationMode.Static;
+            PlayerSettings.SplashScreen.overlayOpacity = 0f;
+
+            var portrait = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Art/SplashPortrait.png");
+            var landscape = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Art/SplashLandscape.png");
+            if (portrait != null)
+                PlayerSettings.SplashScreen.backgroundPortrait = portrait;
+            if (landscape != null)
+                PlayerSettings.SplashScreen.background = landscape;
+
+            var androidSplash = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Project/Art/SplashPortrait.png");
+            if (androidSplash != null)
+            {
+                var settings = new SerializedObject(Unsupported.GetSerializedAssetInterfaceSingleton("PlayerSettings"));
+                var splash = settings.FindProperty("androidSplashScreen");
+                if (splash != null)
+                    splash.objectReferenceValue = androidSplash;
+
+                PlayerSettings.Android.splashScreenScale = AndroidSplashScreenScale.ScaleToFill;
+                ApplySplashAspect(settings, "m_SplashScreenBackgroundPortraitAspect", "m_SplashScreenBackgroundPortraitUvs", portrait);
+                ApplySplashAspect(settings, "m_SplashScreenBackgroundLandscapeAspect", "m_SplashScreenBackgroundLandscapeUvs", landscape);
+                settings.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
+        private static void ApplySplashAspect(SerializedObject settings, string aspectName, string uvName, Sprite sprite)
+        {
+            if (sprite == null || sprite.rect.height < 1f)
+                return;
+
+            var aspect = settings.FindProperty(aspectName);
+            if (aspect != null)
+                aspect.floatValue = sprite.rect.width / sprite.rect.height;
+
+            var uvs = settings.FindProperty(uvName);
+            if (uvs != null)
+                uvs.rectValue = new Rect(0f, 0f, 1f, 1f);
         }
 
         [MenuItem("YADZY/Use Production Endpoints In Editor")]

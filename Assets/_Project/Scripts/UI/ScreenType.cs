@@ -2,6 +2,7 @@ namespace Yahtzee.UI
 {
     public enum ScreenType
     {
+        Loading,
         MainMenu,
         OnlineMenu,
         Matchmaking,

@@ -38,6 +38,7 @@ namespace Yahtzee.Feedback
         private Text _blockRetryLabel;
         private ToastView _toastView;
         private float _toastUntil;
+        private Coroutine _toastShow;
         private float _retryCountdown;
         private Action _retryAction;
         private bool _localeHooked;
@@ -327,12 +328,26 @@ namespace Yahtzee.Feedback
 
         private void ShowNextToast()
         {
-            if (_toasts.Count == 0)
+            if (_toasts.Count == 0 || _toastShow != null)
                 return;
+
+            // Wait until the click that requested the toast has finished, otherwise
+            // the same pointer-up dismisses the toast before it can be read.
+            _toastShow = StartCoroutine(ShowNextToastAfterClick());
+        }
+
+        private System.Collections.IEnumerator ShowNextToastAfterClick()
+        {
+            yield return null;
+            _toastShow = null;
+            if (_toasts.Count == 0)
+                yield break;
+            if (_toastView != null && _toastView.gameObject.activeSelf)
+                yield break;
 
             EnsureToastView();
             if (_toastView == null)
-                return;
+                yield break;
 
             var next = _toasts.Dequeue();
             _toastView.Bind(next.Message, next.Kind, DismissToast);

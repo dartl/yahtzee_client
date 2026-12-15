@@ -15,14 +15,13 @@ namespace Yahtzee.UI
     {
         public override ScreenType Type => ScreenType.Settings;
 
+        private float _fittedViewportHeight = -1f;
         private Slider _sfxSlider;
         private Slider _musicSlider;
         private TextMeshProUGUI _sfxPercent;
         private TextMeshProUGUI _musicPercent;
         private Toggle _turnPushToggle;
         private TMP_InputField _nickname;
-        private Text _status;
-        private LayoutElement _statusLayout;
         private TextMeshProUGUI _versionLabel;
         private TextMeshProUGUI _languageName;
         private Button _languageButton;
@@ -48,8 +47,15 @@ namespace Yahtzee.UI
 
         private void LateUpdate()
         {
-            SettingsChrome.FitScrollToViewport(_scroll);
-            SyncStatusHeight();
+            if (_scroll != null && _scroll.viewport != null)
+            {
+                var viewHeight = _scroll.viewport.rect.height;
+                if (Mathf.Abs(viewHeight - _fittedViewportHeight) > 8f)
+                {
+                    SettingsChrome.FitScrollToViewport(_scroll);
+                    _fittedViewportHeight = viewHeight;
+                }
+            }
         }
 
         private void OnEnable()
@@ -73,6 +79,7 @@ namespace Yahtzee.UI
 
         private void Rebuild()
         {
+            _fittedViewportHeight = -1f;
             UiFactory.ClearContent(transform);
             SettingsChrome.PaintPage((RectTransform)transform);
             _deleteConfirm = null;
@@ -152,11 +159,6 @@ namespace Yahtzee.UI
             profileBody.GetComponent<LayoutElement>().flexibleWidth = 1f;
 
             _nickname = SettingsChrome.CreateNicknameCard(profileBody.transform, string.Empty);
-            _status = UiFactory.CreateLabel(profileBody.transform, "Status", string.Empty, Mathf.RoundToInt(SettingsChrome.Px(12f)), TextAnchor.MiddleCenter);
-            _status.color = SettingsChrome.TextMuted;
-            _statusLayout = _status.gameObject.AddComponent<LayoutElement>();
-            _statusLayout.preferredHeight = 0f;
-            _statusLayout.minHeight = 0f;
 
             var save = SettingsChrome.CreateSaveButton(profileBody.transform);
             save.onClick.AddListener(() => _ = SaveNickname());
@@ -275,7 +277,7 @@ namespace Yahtzee.UI
 
             if (NetworkManager.Instance == null || !NetworkManager.Instance.IsAuthenticated)
             {
-                ScreenFeedback.SetErrorKey(_status, "ui.settings.need_online");
+                PlayerFeedback.Toast(GameText.Get("ui.settings.need_online"), ToastKind.Error);
                 return;
             }
 
@@ -302,9 +304,12 @@ namespace Yahtzee.UI
                 _deleteConfirm.gameObject.SetActive(false);
         }
 
-        private void SelectLanguage(string locale)
+        private async void SelectLanguage(string locale)
         {
             HideLanguagePicker();
+            await LanguageFontPacks.EnsureAsync(locale);
+            if (this == null)
+                return;
             GameLocale.Set(locale);
             // HandleLocaleChanged rebuilds the whole screen with the new locale.
         }
@@ -343,17 +348,6 @@ namespace Yahtzee.UI
                 _nickname.text = nickname;
             if (_versionLabel != null)
                 _versionLabel.text = FormatVersionLine();
-            ScreenFeedback.Clear(_status);
-            SyncStatusHeight();
-        }
-
-        private void SyncStatusHeight()
-        {
-            if (_statusLayout == null || _status == null)
-                return;
-            var visible = !string.IsNullOrEmpty(_status.text);
-            _statusLayout.preferredHeight = visible ? SettingsChrome.Px(20f) : 0f;
-            _statusLayout.minHeight = _statusLayout.preferredHeight;
         }
 
         private async Task SaveNickname()
@@ -364,12 +358,11 @@ namespace Yahtzee.UI
             var value = (_nickname.text ?? string.Empty).Trim();
             if (value.Length < 2)
             {
-                ScreenFeedback.SetErrorKey(_status, "ui.settings.nickname_short");
+                PlayerFeedback.Toast(GameText.Get("ui.settings.nickname_short"), ToastKind.Error);
                 return;
             }
 
             _busy = true;
-            ScreenFeedback.SetInfo(_status, "ui.settings.saving");
             try
             {
                 PlayerPrefs.SetString("yahtzee.local.nickname", value);
@@ -381,12 +374,12 @@ namespace Yahtzee.UI
                         SkinManager.Remember(profile);
                 }
 
-                ScreenFeedback.SetInfo(_status, "ui.settings.saved");
+                PlayerFeedback.Toast(GameText.Get("ui.settings.nickname_saved"), ToastKind.Info);
                 GameAudio.PlayUiClick();
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                ScreenFeedback.SetError(_status, exception);
+                PlayerFeedback.Toast(GameText.Get("ui.settings.nickname_save_failed"), ToastKind.Error);
             }
             finally
             {
@@ -398,26 +391,25 @@ namespace Yahtzee.UI
         {
             if (_busy || NetworkManager.Instance == null || !NetworkManager.Instance.IsAuthenticated)
             {
-                ScreenFeedback.SetErrorKey(_status, "ui.settings.need_online");
+                PlayerFeedback.Toast(GameText.Get("ui.settings.need_online"), ToastKind.Error);
                 return;
             }
 
             _busy = true;
-            ScreenFeedback.SetInfo(_status, "ui.settings.deleting");
             try
             {
                 await NetworkManager.Instance.DeleteAccount();
                 PlayerPrefs.DeleteKey(YahtzeeConfig.Current.TokenPrefKey);
                 PlayerPrefs.DeleteKey(YahtzeeConfig.Current.ActiveMatchPrefKey);
                 PlayerPrefs.Save();
-                ScreenFeedback.SetInfo(_status, "ui.settings.delete_ok");
+                PlayerFeedback.Toast(GameText.Get("ui.settings.delete_ok"), ToastKind.Info);
                 GameAudio.PlayUiClick();
                 if (UIManager.Instance != null)
                     UIManager.Instance.SwitchToScreen(ScreenType.MainMenu);
             }
             catch (Exception exception)
             {
-                ScreenFeedback.SetError(_status, exception);
+                PlayerFeedback.Toast(GameText.FromException(exception), ToastKind.Error);
             }
             finally
             {

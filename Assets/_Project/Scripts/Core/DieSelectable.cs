@@ -49,6 +49,17 @@ namespace Yahtzee.Core
             Park();
         }
 
+        /// <summary>Stop park/lerp motion so throw playback can own pose.</summary>
+        public void Disarm()
+        {
+            _armed = false;
+            isSelected = false;
+            _hasShelf = false;
+            var dieCollider = GetComponent<Collider>();
+            if (dieCollider != null && DicePhysicsController.HasBoard)
+                DicePhysicsController.BlockDieAtShelf(dieCollider);
+        }
+
         public void SetShelfPoint(Vector3 shelfPoint)
         {
             _shelfPoint = shelfPoint;
@@ -78,7 +89,13 @@ namespace Yahtzee.Core
 
             var dieCollider = GetComponent<Collider>();
             if (dieCollider != null && DicePhysicsController.HasBoard)
-                DicePhysicsController.LetDieCrossShelf(dieCollider);
+            {
+                // Hold: pass through the invisible keep lip. Release: wall blocks again.
+                if (held)
+                    DicePhysicsController.LetDieCrossShelf(dieCollider);
+                else
+                    DicePhysicsController.BlockDieAtShelf(dieCollider);
+            }
 
             isSelected = held;
             if (held)
@@ -88,8 +105,10 @@ namespace Yahtzee.Core
             }
             else
             {
+                var restY = _home.y;
                 _pitRest = DicePhysicsController.OpenPit(this, _home);
-                _pitRest.y = _home.y;
+                _pitRest.y = restY;
+                _home = _pitRest;
                 _target = _pitRest;
                 _targetRotation = _tableRotation;
             }
@@ -105,7 +124,8 @@ namespace Yahtzee.Core
             if (_hasShelf)
                 return _shelfPoint;
 
-            return _pitRest + new Vector3(0f, 0f, -0.5f);
+            // No shelf assigned yet — lift in place. Never nudge south into the keep lip.
+            return _pitRest + new Vector3(0f, DicePhysicsController.DiceWorldScale * 0.35f, 0f);
         }
 
         private void Park()

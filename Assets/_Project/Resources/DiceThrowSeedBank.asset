@@ -1,0 +1,1398 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b799bc7c10b16b648bf5d9f8444d56ac, type: 3}
+  m_Name: DiceThrowSeedBank
+  m_EditorClassIdentifier: Assembly-CSharp::Yahtzee.Core.DiceThrowSeedBank
+  entries:
+  - multisetKey: 8
+    dieCount: 1
+    seeds: 7d94ed32ec1fc16b49e7e96b35070d3487874122
+  - multisetKey: 9
+    dieCount: 1
+    seeds: 935b9a3c2cf1406a7992005b8c9a0e4c93e30b59
+  - multisetKey: 10
+    dieCount: 1
+    seeds: 6b78e61601ec9964cdeda8628229cd107f23bb1c
+  - multisetKey: 11
+    dieCount: 1
+    seeds: 11a6ad730f7aa9557faf5b296f77541e5297572c
+  - multisetKey: 12
+    dieCount: 1
+    seeds: 372758767353942f4677182a08d95e08724f015e
+  - multisetKey: 13
+    dieCount: 1
+    seeds: 443f0f18bf495465cf90fb59aec63d1f8d77df06
+  - multisetKey: 106
+    dieCount: 2
+    seeds: 91d51e49c2ea606e427f5c422222c564cccf5e6d
+  - multisetKey: 107
+    dieCount: 2
+    seeds: 5cf97f1b2f238371520cc56a841b276f3acc6d7a
+  - multisetKey: 108
+    dieCount: 2
+    seeds: 10b99260f2148d657c932e0dba2b5d2d7d4cf249
+  - multisetKey: 109
+    dieCount: 2
+    seeds: 0090cc3c5254584768de647c021c0037590c634f
+  - multisetKey: 110
+    dieCount: 2
+    seeds: 0c65d927ff707f134918a922efba4600a1195933
+  - multisetKey: 111
+    dieCount: 2
+    seeds: fbee2a36812cbc382927105c76c1233237277a2e
+  - multisetKey: 114
+    dieCount: 2
+    seeds: 0bac5d536ba9c353fe71616f7d544c02e42c7d5e
+  - multisetKey: 115
+    dieCount: 2
+    seeds: 9661f140f62614352e5db55e922efa234185717d
+  - multisetKey: 116
+    dieCount: 2
+    seeds: 6581d4049c48a53ebfae69774060bd40cd27ee21
+  - multisetKey: 117
+    dieCount: 2
+    seeds: e8c8d0643c41b853acacef098e9fee6d53350443
+  - multisetKey: 118
+    dieCount: 2
+    seeds: c2ccce2b900026242d5474283337907889c7f536
+  - multisetKey: 122
+    dieCount: 2
+    seeds: 3f0ce223969be26a9d712601e288163819a51c5f
+  - multisetKey: 123
+    dieCount: 2
+    seeds: b59255374d411c2141249f72781669530058397a
+  - multisetKey: 124
+    dieCount: 2
+    seeds: e434806b143c664f9e79fd05354b2c02a3925121
+  - multisetKey: 125
+    dieCount: 2
+    seeds: 09b23856848ac46fb140eb748876cd4a8004081c
+  - multisetKey: 130
+    dieCount: 2
+    seeds: a664cf1c21b31d6ec5c2ce44692d84322d0b9a5d
+  - multisetKey: 131
+    dieCount: 2
+    seeds: e619730db60f3f06c68db93ebe9707199b876053
+  - multisetKey: 132
+    dieCount: 2
+    seeds: 9982e14dd6a8e304951d8f26fc0a3d4f4cf9343c
+  - multisetKey: 138
+    dieCount: 2
+    seeds: 67794708be4ee727cd4b0a3d23f4531ba569ff28
+  - multisetKey: 139
+    dieCount: 2
+    seeds: 3129f8652ae8a7076fdcbd0d1230370f56a4b956
+  - multisetKey: 146
+    dieCount: 2
+    seeds: e4fd836c830adc02fcf1446b0af3a01245cde37d
+  - multisetKey: 1086
+    dieCount: 3
+    seeds: 3d277c64bf4c8f377ac0e2454fff224f1a0c4754
+  - multisetKey: 1087
+    dieCount: 3
+    seeds: b9e16d7245acc73f0e60ff11dab04b780e2b321c
+  - multisetKey: 1088
+    dieCount: 3
+    seeds: a86f6d3e33d1ec5e0754964e0138b272a22d1e0d
+  - multisetKey: 1089
+    dieCount: 3
+    seeds: 5b702262b3b8d96060f8356de86b0e2ecdffe01f
+  - multisetKey: 1090
+    dieCount: 3
+    seeds: 0711df222bae0354714b464b09034530403f4923
+  - multisetKey: 1091
+    dieCount: 3
+    seeds: 2fe34935f58d782f2e388c0c9da224716974f96f
+  - multisetKey: 1094
+    dieCount: 3
+    seeds: 25e617120fbc1d78f08c2d64f67dbd4fa7664c3e
+  - multisetKey: 1095
+    dieCount: 3
+    seeds: 1463c735b8206f5b5631d65966c40141c0dd1a40
+  - multisetKey: 1096
+    dieCount: 3
+    seeds: eb852523e9c87732a151b50ddb756f32fdaf1871
+  - multisetKey: 1097
+    dieCount: 3
+    seeds: 508ca071e9e13e30c62ae0697938ec383ca5045a
+  - multisetKey: 1098
+    dieCount: 3
+    seeds: 4a7c5651fa126631e10a7a76e7554e19e041121d
+  - multisetKey: 1102
+    dieCount: 3
+    seeds: 5a8a3924c14ea83eaccca82e6f9fe044e4ac580e
+  - multisetKey: 1103
+    dieCount: 3
+    seeds: 4a145d522cf35c5a1358f6387b4f55166e5fa022
+  - multisetKey: 1104
+    dieCount: 3
+    seeds: c4f71643386f341ec9c09a02dd7d7b5f085d6651
+  - multisetKey: 1105
+    dieCount: 3
+    seeds: 362c212a51569c5446bfe4729821fc694c580847
+  - multisetKey: 1110
+    dieCount: 3
+    seeds: 9e2e510ceb24084b1633d635fc366958c9250168
+  - multisetKey: 1111
+    dieCount: 3
+    seeds: 1bad6178734a296662eaec4a1e1aea2cf2c91f3c
+  - multisetKey: 1112
+    dieCount: 3
+    seeds: 69d616377195c13263bb854f0ae3bd7771796361
+  - multisetKey: 1118
+    dieCount: 3
+    seeds: d7cb673795665a0f035a8464a2dc9c46f94d0c32
+  - multisetKey: 1119
+    dieCount: 3
+    seeds: 2bd59220fac1f92e005a6277ff6d5432178d4370
+  - multisetKey: 1126
+    dieCount: 3
+    seeds: f8963141b44af56d9b47b74949d19547c771411d
+  - multisetKey: 1143
+    dieCount: 3
+    seeds: 354eaa6405192e3e3486075a8efe0d6f38567e38
+  - multisetKey: 1144
+    dieCount: 3
+    seeds: 77b88d2819499b4655f338088aa8da50673b4678
+  - multisetKey: 1145
+    dieCount: 3
+    seeds: b524d123e18762365a1d367282693c6f65801935
+  - multisetKey: 1146
+    dieCount: 3
+    seeds: befb862d002750574b10d34e45683048acc61263
+  - multisetKey: 1147
+    dieCount: 3
+    seeds: 58bdb938ce4714694994b82ca4cc707d3fc83417
+  - multisetKey: 1151
+    dieCount: 3
+    seeds: 69d7fa10d1f2050d49835555a28db84b88c7b247
+  - multisetKey: 1152
+    dieCount: 3
+    seeds: ea231f7dc40de912e7fd271ff8e80a585619776c
+  - multisetKey: 1153
+    dieCount: 3
+    seeds: 56f19f03ed25847d43db461ce8bed060f3562e2b
+  - multisetKey: 1154
+    dieCount: 3
+    seeds: 1fa0ac1128d0e2776e8b29642cd46779bfd67143
+  - multisetKey: 1159
+    dieCount: 3
+    seeds: d9cfc178b4da5a172411155c10cf80733aca9004
+  - multisetKey: 1160
+    dieCount: 3
+    seeds: 4f92e657de6f4a4e782f7c3677e984516f987a13
+  - multisetKey: 1161
+    dieCount: 3
+    seeds: e06f202ddf06f57e91e5e74050d0472dbceb3422
+  - multisetKey: 1167
+    dieCount: 3
+    seeds: 69270e59a587625d5308466d73b66431456cac15
+  - multisetKey: 1168
+    dieCount: 3
+    seeds: f2f6d006bc78e62fb7dc344d0da9752db47b0a1e
+  - multisetKey: 1175
+    dieCount: 3
+    seeds: 8a74a04cb3fec24e55a1eb62c975040ff72fea6e
+  - multisetKey: 1200
+    dieCount: 3
+    seeds: 6bf2ba138458c556b5bb8b0b5302ed0604e68911
+  - multisetKey: 1201
+    dieCount: 3
+    seeds: 21a22c378a40ff6ebcb1bc6e40873c29c9739865
+  - multisetKey: 1202
+    dieCount: 3
+    seeds: b7b8c3117567cb2dc5de917475b54230aef91441
+  - multisetKey: 1203
+    dieCount: 3
+    seeds: 396f73123ba69b3f2c49d977e1ecef37a2eae644
+  - multisetKey: 1208
+    dieCount: 3
+    seeds: a07a951154c6dc6d11f66c3d3701fd73b23ac319
+  - multisetKey: 1209
+    dieCount: 3
+    seeds: 9105857c76652062996d056858bbb3599cd37070
+  - multisetKey: 1210
+    dieCount: 3
+    seeds: dabc320ff2098f7f23e5eb5ad894902c6cf1e23a
+  - multisetKey: 1216
+    dieCount: 3
+    seeds: 730aad740acee441a05c0256999efd10125c916d
+  - multisetKey: 1217
+    dieCount: 3
+    seeds: 4ad4b1542a1b3d7abc61d0306e110b1b587f5e4d
+  - multisetKey: 1224
+    dieCount: 3
+    seeds: b7b5ec7b53c4ee73f0ce01770e7863580cc47025
+  - multisetKey: 1257
+    dieCount: 3
+    seeds: 74453c20088dc5399528ab2ded99327f094f8e1c
+  - multisetKey: 1258
+    dieCount: 3
+    seeds: 51892565c884b954268f2523b44ce0759b686701
+  - multisetKey: 1259
+    dieCount: 3
+    seeds: 4618934038ea403c3cf0bb2eaed14821771d4118
+  - multisetKey: 1265
+    dieCount: 3
+    seeds: 3d15627e3f8fac4d1d0c171e04947d4e2f669575
+  - multisetKey: 1266
+    dieCount: 3
+    seeds: 40d25d17d6bf6d6b3ffa1d04917b6b319293526b
+  - multisetKey: 1273
+    dieCount: 3
+    seeds: 2868033ac8dbdc225371c823762e9a0f53c62507
+  - multisetKey: 1314
+    dieCount: 3
+    seeds: 829a75530983895ab9d3e6363663a30d92c45e5a
+  - multisetKey: 1315
+    dieCount: 3
+    seeds: 21b5fa559a3a1f4c011aeb66241be5643ff8ee27
+  - multisetKey: 1322
+    dieCount: 3
+    seeds: f041cb41136bdc3f57f2c91f508d7132d5d56461
+  - multisetKey: 1371
+    dieCount: 3
+    seeds: 6e5eac35e170c3199cfbc22259ab552de5f7ed73
+  - multisetKey: 10004
+    dieCount: 4
+    seeds: 14953968a47dd10ae9dae16760c7bf3b6c314e24
+  - multisetKey: 10005
+    dieCount: 4
+    seeds: 16e16f4c7fc6ab72e999a86600423e1ed0a3274d
+  - multisetKey: 10006
+    dieCount: 4
+    seeds: 58ef824fd3467b69ee2ffb734a0974353b718e03
+  - multisetKey: 10007
+    dieCount: 4
+    seeds: 1f377073d78d9610fc2dc85a3b29e47f597ee85c
+  - multisetKey: 10008
+    dieCount: 4
+    seeds: b4ba4761b54be51a4745d07b12b4ab2d22c17133
+  - multisetKey: 10009
+    dieCount: 4
+    seeds: 86dd9944976aad6f3f9b1c3a11063179e30a9c30
+  - multisetKey: 10012
+    dieCount: 4
+    seeds: b081d41104751a7065c38461e114da3982519334
+  - multisetKey: 10013
+    dieCount: 4
+    seeds: 394fdc04a1d26a1e08b9346d22b8552aefc0b767
+  - multisetKey: 10014
+    dieCount: 4
+    seeds: 6d343437c8122956ac0f526645104f30b2909e13
+  - multisetKey: 10015
+    dieCount: 4
+    seeds: e191716ec4dd3962920c590cd6975e78edf84028
+  - multisetKey: 10016
+    dieCount: 4
+    seeds: b4b5fe7bc9a16f0206dd741efb0a880bc8e4fe7f
+  - multisetKey: 10020
+    dieCount: 4
+    seeds: 537ff0330ead324252b0ae666af6b743d7eaf23f
+  - multisetKey: 10021
+    dieCount: 4
+    seeds: 175ad129547655757bd3967b56a7d7212096317d
+  - multisetKey: 10022
+    dieCount: 4
+    seeds: 2cc4c16a3b2ed07b165cdf2e970f770078562319
+  - multisetKey: 10023
+    dieCount: 4
+    seeds: 61a40868fe7fb91397a54739de94f02d99d0173f
+  - multisetKey: 10028
+    dieCount: 4
+    seeds: 733dc463a139802935f7903969c7a14948835068
+  - multisetKey: 10029
+    dieCount: 4
+    seeds: 324a81485b1ce6121cb96411d9fc4c24f4e99628
+  - multisetKey: 10030
+    dieCount: 4
+    seeds: ca391a383a6e4e7e2434961f8178a63515173a38
+  - multisetKey: 10036
+    dieCount: 4
+    seeds: 412cc72ff99ed656308a1e39ff41e5495290b564
+  - multisetKey: 10037
+    dieCount: 4
+    seeds: 06be79519cd43f4cc4e8c02e2b20647de777f95a
+  - multisetKey: 10044
+    dieCount: 4
+    seeds: 0d3fb862f7e9b42390d9c2187b9b9a1df5bc1e66
+  - multisetKey: 10061
+    dieCount: 4
+    seeds: 3ad54361e21c5552f5b1420ea78fac4fbea48b66
+  - multisetKey: 10062
+    dieCount: 4
+    seeds: dc5b190ef630d3404051d7148b631d5844718351
+  - multisetKey: 10063
+    dieCount: 4
+    seeds: a139656e1e1f076e7a697c428628fa54c99cba41
+  - multisetKey: 10064
+    dieCount: 4
+    seeds: ad00133d1c772e73e9bfcc1e8f39586936992767
+  - multisetKey: 10065
+    dieCount: 4
+    seeds: ef7a3b41692e354da6102769942cfa0a680f3029
+  - multisetKey: 10069
+    dieCount: 4
+    seeds: 05263f7e9197bc7a9cf9ef1c1722424ecdb63b0a
+  - multisetKey: 10070
+    dieCount: 4
+    seeds: ceb957786c56d35d67ef772cbcc0b01a71fc4706
+  - multisetKey: 10071
+    dieCount: 4
+    seeds: 76af3b33c1cf12370426a94f8ad0784a4fe3307c
+  - multisetKey: 10072
+    dieCount: 4
+    seeds: 0cdb196893945d781e7c7f0a090ff3189d44b144
+  - multisetKey: 10077
+    dieCount: 4
+    seeds: efcff81213949a562f04696e799f701c97091077
+  - multisetKey: 10078
+    dieCount: 4
+    seeds: a865f4191c7a6f7058d9cd341162e2776fd89a07
+  - multisetKey: 10079
+    dieCount: 4
+    seeds: 5d65b434bca79a2689042009f626a001637c634e
+  - multisetKey: 10085
+    dieCount: 4
+    seeds: 7f080c71b6e2393714f12b5fa565461e986b7b4b
+  - multisetKey: 10086
+    dieCount: 4
+    seeds: 21696a320b714672af015b21ac96553ec2496b7f
+  - multisetKey: 10093
+    dieCount: 4
+    seeds: ac56581d907bf61da286f0194c61b035d22b9661
+  - multisetKey: 10118
+    dieCount: 4
+    seeds: d49d5163e9ca85138cf92d18fbd2a1573ac4eb24
+  - multisetKey: 10119
+    dieCount: 4
+    seeds: 8e59ef4bcd16307770a6482d1275115b513a1513
+  - multisetKey: 10120
+    dieCount: 4
+    seeds: 23862a49e7ac8b2f1e92b857f0796d062df8aa26
+  - multisetKey: 10121
+    dieCount: 4
+    seeds: 852a1146b5bd0b08fa95e5147e3567299d70ab1b
+  - multisetKey: 10126
+    dieCount: 4
+    seeds: fa4b6260a3d3d6545a280025e5f994766f05776a
+  - multisetKey: 10127
+    dieCount: 4
+    seeds: 2550f714db95731f07bb083c53c21f0c20537140
+  - multisetKey: 10128
+    dieCount: 4
+    seeds: 32d2c267b9b71b73b50a2252b01d1753b0370a22
+  - multisetKey: 10134
+    dieCount: 4
+    seeds: 6f5a5863c12cae454563a27acfc68861014f2d46
+  - multisetKey: 10135
+    dieCount: 4
+    seeds: 83b4dd5cd0c92a5140300b7e0b6c494b9902fb43
+  - multisetKey: 10142
+    dieCount: 4
+    seeds: 165acd699f51476529c882709741743b4a01b176
+  - multisetKey: 10175
+    dieCount: 4
+    seeds: e02d6676fdfec9455da01c497e97de6e777db24f
+  - multisetKey: 10176
+    dieCount: 4
+    seeds: 2bb47f4b8d74335b3ff7830263753815e02f1570
+  - multisetKey: 10177
+    dieCount: 4
+    seeds: f0bf05484d010d2cdb968634730c19744bea1f78
+  - multisetKey: 10183
+    dieCount: 4
+    seeds: 7b4b192d78791e5f7e7ff85df2c92466e5bde64d
+  - multisetKey: 10184
+    dieCount: 4
+    seeds: f2793266f6453c425340866b9cb2425e40fc514c
+  - multisetKey: 10191
+    dieCount: 4
+    seeds: 3fc8ac7f86e2a43374df9962c3e3a0714f910b13
+  - multisetKey: 10232
+    dieCount: 4
+    seeds: 7e70ea6b7a6e4c41dfa23f76610df324ce19da46
+  - multisetKey: 10233
+    dieCount: 4
+    seeds: 8b5da1210f37bc141cc2720c9cba9b10ee28e772
+  - multisetKey: 10240
+    dieCount: 4
+    seeds: 96b54f42f54c4f07499ae52a04420b1c1d407a30
+  - multisetKey: 10289
+    dieCount: 4
+    seeds: 6558a5044d47151843e9f8586efa1c1f0616112c
+  - multisetKey: 10404
+    dieCount: 4
+    seeds: 7dea7b6f64d794665dd39d0e793eb1528b020e74
+  - multisetKey: 10405
+    dieCount: 4
+    seeds: d99b6d49806c4d5e142ddd7fd68b8305f3ccb737
+  - multisetKey: 10406
+    dieCount: 4
+    seeds: fe0901730ac2b522f446e67f19b32e16c6d8b62d
+  - multisetKey: 10407
+    dieCount: 4
+    seeds: bf82c45f9ce2164a98697404c559771bc43b2a36
+  - multisetKey: 10408
+    dieCount: 4
+    seeds: 0764a8052b27245d3ca6134df9c1a32fbb59a97e
+  - multisetKey: 10412
+    dieCount: 4
+    seeds: bfc7ca14ebee9e5be6b0cf45e0c9b45c9343eb5d
+  - multisetKey: 10413
+    dieCount: 4
+    seeds: cf419f6b72bca62e3677c243c50cfb62ce878377
+  - multisetKey: 10414
+    dieCount: 4
+    seeds: eb240979cff86719dc4faa2f26c8956f83860c10
+  - multisetKey: 10415
+    dieCount: 4
+    seeds: b3148408de9ab81d0373100e84de5b5684d83e4a
+  - multisetKey: 10420
+    dieCount: 4
+    seeds: a54ac97f88962b4ff97fab002e1a6812aeab5236
+  - multisetKey: 10421
+    dieCount: 4
+    seeds: 08256548b8345721c2ef421ed3776b42b1638f00
+  - multisetKey: 10422
+    dieCount: 4
+    seeds: d58e04689dd3bf5a2e71dd081df4443d1089b36b
+  - multisetKey: 10428
+    dieCount: 4
+    seeds: ed1ffd666c414032400cab5ec9cfe420e848a364
+  - multisetKey: 10429
+    dieCount: 4
+    seeds: cddd83338b972d5ff3a3542c7dc2415fd62c9c2a
+  - multisetKey: 10436
+    dieCount: 4
+    seeds: 3881d7230aaf682bdf361955d84c6f1c67977a3e
+  - multisetKey: 10461
+    dieCount: 4
+    seeds: 8b6ede1d1ac94f14c069a2734e1c0c0bb4aec639
+  - multisetKey: 10462
+    dieCount: 4
+    seeds: 8c17923026d48a757d9bc41cc706782beaa12055
+  - multisetKey: 10463
+    dieCount: 4
+    seeds: 8e46c51933508175b80e0878d303002a1de2f609
+  - multisetKey: 10464
+    dieCount: 4
+    seeds: 762e1903670d960a031c8e0677ef5f4ee39bcb15
+  - multisetKey: 10469
+    dieCount: 4
+    seeds: 49654869bdd9967cd15ea32e4c34000aa820ab23
+  - multisetKey: 10470
+    dieCount: 4
+    seeds: 04ddd96c7f06c9267e3866397a2e3f28524f9b57
+  - multisetKey: 10471
+    dieCount: 4
+    seeds: 6559d92be3609f0f9e9e1b52c38bba50f0b60c4f
+  - multisetKey: 10477
+    dieCount: 4
+    seeds: ec1ede29b63d4456d56eab24ba348a684d68e977
+  - multisetKey: 10478
+    dieCount: 4
+    seeds: 15bb342a5d0c170c8628cb6b6c63303cf0981d4c
+  - multisetKey: 10485
+    dieCount: 4
+    seeds: 13c79c2acf74975c39732c59aeb4b404c0d7f044
+  - multisetKey: 10518
+    dieCount: 4
+    seeds: 052eac6463dc4070dc7b32078cc62f2d40310c48
+  - multisetKey: 10519
+    dieCount: 4
+    seeds: 9fedef79f9c3df4797867c588af0fc43461dcb31
+  - multisetKey: 10520
+    dieCount: 4
+    seeds: 7117eb022b49e068006da3284cff523aaa9e3c59
+  - multisetKey: 10526
+    dieCount: 4
+    seeds: 67d6ea15b514e97ddb2b907ad6a26c62d891834e
+  - multisetKey: 10527
+    dieCount: 4
+    seeds: 9daf8402f673fb2dafa1481cdeaddd56b966870e
+  - multisetKey: 10534
+    dieCount: 4
+    seeds: da83ea4ee27764195778e54bd941294038bb076d
+  - multisetKey: 10575
+    dieCount: 4
+    seeds: 84b2e951bb474522d2e29f1fe41d731ec10aee24
+  - multisetKey: 10576
+    dieCount: 4
+    seeds: 9f20ba3f2fa642095dfd5c204a83167b4e8b020b
+  - multisetKey: 10583
+    dieCount: 4
+    seeds: 5831161ff7180f3261cdd80c6d16e0799ccdbc0b
+  - multisetKey: 10632
+    dieCount: 4
+    seeds: 1b5bab47811fc6463c3c0b228070a253dee0d475
+  - multisetKey: 10804
+    dieCount: 4
+    seeds: 8745dd4bf3b062480dbd3030628d6a1f753ee904
+  - multisetKey: 10805
+    dieCount: 4
+    seeds: 287f737efd7ed062a56f850d7d1be87e5b83320f
+  - multisetKey: 10806
+    dieCount: 4
+    seeds: 1d7465017f220b5327eeb43007df900597229434
+  - multisetKey: 10807
+    dieCount: 4
+    seeds: 9446963c2157eb23035c7c08f6d40d7366d3701e
+  - multisetKey: 10812
+    dieCount: 4
+    seeds: be62507f7599c00e9f328958af5630274cafe718
+  - multisetKey: 10813
+    dieCount: 4
+    seeds: f49778034064d438e58aa25527ddd96bf886923e
+  - multisetKey: 10814
+    dieCount: 4
+    seeds: 9796b02a23fe4b1c675c20120cd5f25afcbcee58
+  - multisetKey: 10820
+    dieCount: 4
+    seeds: 75a2a84421cda227ffe60e1c40099150a88c9a30
+  - multisetKey: 10821
+    dieCount: 4
+    seeds: 77cf1f715e118431dd2f115e9e5f86528674da67
+  - multisetKey: 10828
+    dieCount: 4
+    seeds: b18585620291ce0012dec85e7b8bf6391e703f69
+  - multisetKey: 10861
+    dieCount: 4
+    seeds: 1827f8437df55d0d3dcce349d69d3462f5e2fa76
+  - multisetKey: 10862
+    dieCount: 4
+    seeds: 6ed28d1832557e67ece3e04fa3d3e91dd441194d
+  - multisetKey: 10863
+    dieCount: 4
+    seeds: e8f6af58be21c328df498e6135e8e6549fd6e77e
+  - multisetKey: 10869
+    dieCount: 4
+    seeds: 29ddf50f6e74f81ab8918d194e6a62161e81ce1d
+  - multisetKey: 10870
+    dieCount: 4
+    seeds: 7cc0aa5ce7597176fccfcd39b657b6151a985e09
+  - multisetKey: 10877
+    dieCount: 4
+    seeds: a8e86113d599e85aafeb3e41c3c8d66a7ac35327
+  - multisetKey: 10918
+    dieCount: 4
+    seeds: 4646043865249d5f5e6e886fdcc2df7585245a4a
+  - multisetKey: 10919
+    dieCount: 4
+    seeds: d9a18e627c4b1a6f70ebb30b62b76d7b34da5e43
+  - multisetKey: 10926
+    dieCount: 4
+    seeds: 817710799fb5c319b1c752288cd51669618bbf2a
+  - multisetKey: 10975
+    dieCount: 4
+    seeds: c33f7f3692b75b21b331ff70a2759550fc5a005b
+  - multisetKey: 11204
+    dieCount: 4
+    seeds: 141c69753459ac70d1abe90d713100182fa77d2f
+  - multisetKey: 11205
+    dieCount: 4
+    seeds: a9e8405b05483f0b46b257240313ee46ffbcb82a
+  - multisetKey: 11206
+    dieCount: 4
+    seeds: c9980325e111b63832ec174c6aecce1a78f77d6d
+  - multisetKey: 11212
+    dieCount: 4
+    seeds: eed33a59e9d52457bdda0c5527d5ab0a221b6307
+  - multisetKey: 11213
+    dieCount: 4
+    seeds: 6d0287366730f614ea754741cf72de0e54101c1d
+  - multisetKey: 11220
+    dieCount: 4
+    seeds: d304c051ecd0074494d7816544f92a14ad55d842
+  - multisetKey: 11261
+    dieCount: 4
+    seeds: d59c0b1f9576083c820b180e52d8276ea52e094c
+  - multisetKey: 11262
+    dieCount: 4
+    seeds: 68f0fd4036b4e965635d726df4d8f3067f79a728
+  - multisetKey: 11269
+    dieCount: 4
+    seeds: 63073b7cd4444c7f33a78537a7e8fd5f6f75a918
+  - multisetKey: 11318
+    dieCount: 4
+    seeds: 3ce2fb40ca6892508c9e4b0e09f3e7570da0bf7a
+  - multisetKey: 11604
+    dieCount: 4
+    seeds: a9ee0859ffa9c71c45c3701e03eb9343e975bc6b
+  - multisetKey: 11605
+    dieCount: 4
+    seeds: b6df122259d6bc2a9ab1f277d118dc303cc1082d
+  - multisetKey: 11612
+    dieCount: 4
+    seeds: 724a9735b1135c1d95e50b10ca93a65832ac7b3c
+  - multisetKey: 11661
+    dieCount: 4
+    seeds: 37de32228ab8c54d86a3e93d6d21ce714ab8c847
+  - multisetKey: 12004
+    dieCount: 4
+    seeds: 5a11f031270b5e728cec213584bfd447a45d8819
+  - multisetKey: 86836
+    dieCount: 5
+    seeds: f0e0fe7d2c34f825423b04627d551535fb15b771
+  - multisetKey: 86837
+    dieCount: 5
+    seeds: b4a1303eb87249352c9293530e2e536844dca25a
+  - multisetKey: 86838
+    dieCount: 5
+    seeds: 0f6ca01a0a89d10677c78810c723584f89aed26e
+  - multisetKey: 86839
+    dieCount: 5
+    seeds: c1194252b3540d6f33b3753791163b42ff218867
+  - multisetKey: 86840
+    dieCount: 5
+    seeds: f896a709fea57d14c62ebb5426d7a474d050057c
+  - multisetKey: 86841
+    dieCount: 5
+    seeds: 5f7ab53077b5d833134ff219ec93d03566f6a76e
+  - multisetKey: 86844
+    dieCount: 5
+    seeds: 15fb306a356fa472cb363c783066a769b7f5b443
+  - multisetKey: 86845
+    dieCount: 5
+    seeds: 5dfac51fa548ad34ccb8bf353730991a8ccfd66c
+  - multisetKey: 86846
+    dieCount: 5
+    seeds: 6ad688144824643d7190616e6ff3310d50fa5235
+  - multisetKey: 86847
+    dieCount: 5
+    seeds: 233b242905cde75f94a1213366d70158c130716e
+  - multisetKey: 86848
+    dieCount: 5
+    seeds: 9eee9b0f46ed2113d3a7433d1de7b4314ed0ee4f
+  - multisetKey: 86852
+    dieCount: 5
+    seeds: c6b45d09a760850f94d23e0a2629fd1dc1196f38
+  - multisetKey: 86853
+    dieCount: 5
+    seeds: 333acd73015d6d0726e6cd6d3f9d300646879d18
+  - multisetKey: 86854
+    dieCount: 5
+    seeds: e6ba0a0c0d72685f766b051c9112d37f3e24cf73
+  - multisetKey: 86855
+    dieCount: 5
+    seeds: e79f564b0f61be03a272f0282fcbd71ba9866562
+  - multisetKey: 86860
+    dieCount: 5
+    seeds: 603e42382890e663d31bd81cbde6d32d408f5a6c
+  - multisetKey: 86861
+    dieCount: 5
+    seeds: e46b9f33cd1e763012094c49cd141615ee8fca48
+  - multisetKey: 86862
+    dieCount: 5
+    seeds: bd19e5226a0c5b6eaf01db352cb3bd0f72558a42
+  - multisetKey: 86868
+    dieCount: 5
+    seeds: 4a686201078ffc162d56c04a2971245f908d8455
+  - multisetKey: 86869
+    dieCount: 5
+    seeds: 7d9f0c390f4bb52daefeb644916c9d1e85d2fb70
+  - multisetKey: 86876
+    dieCount: 5
+    seeds: 095efd4d02b3ae567a1d640bc1f8f04f306f0b79
+  - multisetKey: 86893
+    dieCount: 5
+    seeds: 06f7aa20e980fd7d870cbf3d1846da2b4ef8db4f
+  - multisetKey: 86894
+    dieCount: 5
+    seeds: e5c93b67504b903a34bebf65291043341eaa393c
+  - multisetKey: 86895
+    dieCount: 5
+    seeds: c4f73f47ac9a255ecbc124169ecac55f5c551e2d
+  - multisetKey: 86896
+    dieCount: 5
+    seeds: 2288bb52b66b9536126f7f254336de065469600f
+  - multisetKey: 86897
+    dieCount: 5
+    seeds: 2eb30277d8b0a2496a479a239b13d730c55e1437
+  - multisetKey: 86901
+    dieCount: 5
+    seeds: d97c3b64fcb3f41676dae455666ec54d44888b71
+  - multisetKey: 86902
+    dieCount: 5
+    seeds: 10084876e0d71918bf64fe3e46a3983141d87c03
+  - multisetKey: 86903
+    dieCount: 5
+    seeds: 6689034fb3ae0e4de3a6961e14fd585c8917e955
+  - multisetKey: 86904
+    dieCount: 5
+    seeds: 01bf7c1343f56f77334a55408c0e841e329e8101
+  - multisetKey: 86909
+    dieCount: 5
+    seeds: 13b37c2ff173f6710bfbea1c02156d3a464f3e78
+  - multisetKey: 86910
+    dieCount: 5
+    seeds: f7f93344a50160408f7f727fdfbc022cad450902
+  - multisetKey: 86911
+    dieCount: 5
+    seeds: 58801650361f36074a40961588f7513d0e224b1c
+  - multisetKey: 86917
+    dieCount: 5
+    seeds: e631a102b8300e6d60abfb7e4f55af37abfda073
+  - multisetKey: 86918
+    dieCount: 5
+    seeds: f80ac4098f67393bdbe9b85956743272afa88e6c
+  - multisetKey: 86925
+    dieCount: 5
+    seeds: c0e48b7cfd1e075a009c6f140aeee35077ab2374
+  - multisetKey: 86950
+    dieCount: 5
+    seeds: f7909c45398ba4697fa4a12796412333de228e47
+  - multisetKey: 86951
+    dieCount: 5
+    seeds: c6dea114d8f3113d86d07d5c7859182f3e6f775b
+  - multisetKey: 86952
+    dieCount: 5
+    seeds: e440672c199701187c269f22dd695147efc0a500
+  - multisetKey: 86953
+    dieCount: 5
+    seeds: 22a4e408cd2b683aa3b755185d6fec160800f773
+  - multisetKey: 86958
+    dieCount: 5
+    seeds: 383b363c07ce1e235866c37896f2ff3e56f70172
+  - multisetKey: 86959
+    dieCount: 5
+    seeds: 05e0ce7fdca63072d1ab4e73f5a2c807e5831768
+  - multisetKey: 86960
+    dieCount: 5
+    seeds: 5b1c3217b55cc83999c9e451190fd124508bd439
+  - multisetKey: 86966
+    dieCount: 5
+    seeds: 49434131dcbfa62ca90ef814956cb54c41da4c5b
+  - multisetKey: 86967
+    dieCount: 5
+    seeds: 205eb50d72ebe96ef2f917020a7a730dcc68dc16
+  - multisetKey: 86974
+    dieCount: 5
+    seeds: 3959a61f64217f6ec3462e7a4a3d65276f79c64d
+  - multisetKey: 87007
+    dieCount: 5
+    seeds: 8a2005008ea1663a6d7a707afe7c0f3ed530f862
+  - multisetKey: 87008
+    dieCount: 5
+    seeds: 7b7066539502cc1aef3cb74d593d25157fd1aa2e
+  - multisetKey: 87009
+    dieCount: 5
+    seeds: d89c406af35973445685d04303b2554219556d75
+  - multisetKey: 87015
+    dieCount: 5
+    seeds: 9322da124d366a3d3d0d572b4b2c467743c2c85b
+  - multisetKey: 87016
+    dieCount: 5
+    seeds: abf74a7d6fb50d4430c74163497a9a1f0fc7460b
+  - multisetKey: 87023
+    dieCount: 5
+    seeds: 8f966d7e7613dd6f8b302231ca1a24090ed6415e
+  - multisetKey: 87064
+    dieCount: 5
+    seeds: 9ac5407cc080bf6498cd51061339820acd3fbd42
+  - multisetKey: 87065
+    dieCount: 5
+    seeds: 128c222d92fa8c670f835b4f8930c11505570f05
+  - multisetKey: 87072
+    dieCount: 5
+    seeds: ec6fa4547f375740cbb3073e1ba9b6468e047432
+  - multisetKey: 87121
+    dieCount: 5
+    seeds: e695b47174696a7f98c18c1ecd6f704a32ec384f
+  - multisetKey: 87236
+    dieCount: 5
+    seeds: 09ba70286634d662cc9207531e0ff349cf92d816
+  - multisetKey: 87237
+    dieCount: 5
+    seeds: f39317130be1513221664e6bbfee963ac5ad7e59
+  - multisetKey: 87238
+    dieCount: 5
+    seeds: f8b8fe29933e915b4b752f532f8cf72c70f53669
+  - multisetKey: 87239
+    dieCount: 5
+    seeds: 5df83e3cb0a87375728d24304fdac96287cdeb3b
+  - multisetKey: 87240
+    dieCount: 5
+    seeds: 076818059867665234101916c74b40162cc7f810
+  - multisetKey: 87244
+    dieCount: 5
+    seeds: 666d760a93549f1e746e936b3c7dec3382deb87e
+  - multisetKey: 87245
+    dieCount: 5
+    seeds: a908f01f0964f02d57e06560bfdf4a61d8999708
+  - multisetKey: 87246
+    dieCount: 5
+    seeds: 23afe154d27c216ab4cd144728a55f46b6b9bb46
+  - multisetKey: 87247
+    dieCount: 5
+    seeds: 575a6b05ce3a6846a00a050308fc6a5687b77610
+  - multisetKey: 87252
+    dieCount: 5
+    seeds: f75591117ffc96556f41765754a9a03068f3dc34
+  - multisetKey: 87253
+    dieCount: 5
+    seeds: 3304c47269139947b52f2942196edf40002b6977
+  - multisetKey: 87254
+    dieCount: 5
+    seeds: 09dac5005b7a2f74f440e25ed55c1300af6ffc00
+  - multisetKey: 87260
+    dieCount: 5
+    seeds: c4ca46261d73f7156f35f577ce153d04883e1301
+  - multisetKey: 87261
+    dieCount: 5
+    seeds: 5f1e6f0cb5086168c59c252c9eda094ab448162e
+  - multisetKey: 87268
+    dieCount: 5
+    seeds: 9d82751a3fcc6902f327ae2bd545d31dba34c749
+  - multisetKey: 87293
+    dieCount: 5
+    seeds: babf174d0f9eea184ee85b65b2609b37d9633a30
+  - multisetKey: 87294
+    dieCount: 5
+    seeds: 38a2e642030b24212edfb02f3a115931937e6a7e
+  - multisetKey: 87295
+    dieCount: 5
+    seeds: 9985293007b8751d129b724235a0431d77543337
+  - multisetKey: 87296
+    dieCount: 5
+    seeds: e6507d50a2c4d56162ed49561c24d23551cf4032
+  - multisetKey: 87301
+    dieCount: 5
+    seeds: b91e8c224710bb25f055005b2cd4864a873b7175
+  - multisetKey: 87302
+    dieCount: 5
+    seeds: 6888be046cf244428d290e1032e3606962129471
+  - multisetKey: 87303
+    dieCount: 5
+    seeds: af32dc0118c7ce1614eba3476c369f30be920210
+  - multisetKey: 87309
+    dieCount: 5
+    seeds: 03cdea120be1eb1035453a6c08c8e31d36d94947
+  - multisetKey: 87310
+    dieCount: 5
+    seeds: fc540141e34322540b54e44c4513732c21421c69
+  - multisetKey: 87317
+    dieCount: 5
+    seeds: 694bee07bfe9200ac0f2694e27a5a03bfe08c747
+  - multisetKey: 87350
+    dieCount: 5
+    seeds: 869844318aad066965797577425a4c0e0b3b2945
+  - multisetKey: 87351
+    dieCount: 5
+    seeds: c8c16f2eadf76f6e22fe275912d4754f8ad33a45
+  - multisetKey: 87352
+    dieCount: 5
+    seeds: 8da1ee66cfbb081219f47865f7046e607220ea60
+  - multisetKey: 87358
+    dieCount: 5
+    seeds: 56426f07cddef8721d2a9007362dd45415db1c2f
+  - multisetKey: 87359
+    dieCount: 5
+    seeds: 8dd4ed050ab6bb24a9f6b066bc8f14795d4dc94c
+  - multisetKey: 87366
+    dieCount: 5
+    seeds: 3b80a820a33a72659bc75f1d733ee25bf00ab83e
+  - multisetKey: 87407
+    dieCount: 5
+    seeds: e9564d1423aade0f43607d794a02665d138f7c69
+  - multisetKey: 87408
+    dieCount: 5
+    seeds: d2540f21e6702a5e1184175864bf3c40b9521a6f
+  - multisetKey: 87415
+    dieCount: 5
+    seeds: e3b21d39cd916d785e1582481ec8972ca4fc5142
+  - multisetKey: 87464
+    dieCount: 5
+    seeds: fd4c7f409e86430088d6046eaa76f266bb91750c
+  - multisetKey: 87636
+    dieCount: 5
+    seeds: 6ebd771442d5555e8ba6f248730d7546da0f2f70
+  - multisetKey: 87637
+    dieCount: 5
+    seeds: 38e2dd7d1d924e10dcbf414b5c0f8450619fa846
+  - multisetKey: 87638
+    dieCount: 5
+    seeds: 9755510c10883e68c847fe6f015bad05e7ee5444
+  - multisetKey: 87639
+    dieCount: 5
+    seeds: 39964143d997850489c5a1148957e42a565ab07f
+  - multisetKey: 87644
+    dieCount: 5
+    seeds: 52dc820d2c665478b1a7f448cc3b696734474413
+  - multisetKey: 87645
+    dieCount: 5
+    seeds: a8e75174d4bdc634abf92b291593f13300fa4259
+  - multisetKey: 87646
+    dieCount: 5
+    seeds: 89356451b7410d7326ae2557b5cba53a085db724
+  - multisetKey: 87652
+    dieCount: 5
+    seeds: d183f72798f5dc30bc45013be3c6fb227e2b2c41
+  - multisetKey: 87653
+    dieCount: 5
+    seeds: 8a7d9d2b3ed7ff7ed6be7f60f7e1da5644855353
+  - multisetKey: 87660
+    dieCount: 5
+    seeds: c5b0e873ad180c744b37924d412c9d164304ea70
+  - multisetKey: 87693
+    dieCount: 5
+    seeds: 0d63e2326e05307f0977fa260396060cfe17615b
+  - multisetKey: 87694
+    dieCount: 5
+    seeds: c0ff44043aae342088dc18241c33406d493b9b44
+  - multisetKey: 87695
+    dieCount: 5
+    seeds: 48b60626a0779715c7ebed30c526375189a9e92f
+  - multisetKey: 87701
+    dieCount: 5
+    seeds: cb56be7c8b92a63368d20569b14ff079b2ac2b45
+  - multisetKey: 87702
+    dieCount: 5
+    seeds: c7437148e9d586298bbf8d2851d87a70d63b2e0d
+  - multisetKey: 87709
+    dieCount: 5
+    seeds: 49da57630e866a4fc5919533a436362ce62bfb07
+  - multisetKey: 87750
+    dieCount: 5
+    seeds: af938d01b1b7f25503f443326a46bd2aa91dc476
+  - multisetKey: 87751
+    dieCount: 5
+    seeds: c61b5a3325b1633134b6417d778d352b549da55f
+  - multisetKey: 87758
+    dieCount: 5
+    seeds: 76a66f4feaca2e2062d81f4eb7e191190b6b3f26
+  - multisetKey: 87807
+    dieCount: 5
+    seeds: ddef193ec01cf65fcbe40422ef0b0c77b4e37d0a
+  - multisetKey: 88036
+    dieCount: 5
+    seeds: db038a4ee2aa670fbc9f385db0e8c81bd91aeb7a
+  - multisetKey: 88037
+    dieCount: 5
+    seeds: dfb5330b6d0d4c551db4676780e7821b281e9f78
+  - multisetKey: 88038
+    dieCount: 5
+    seeds: b125264f7eba751acc7615261fe0d0497c375943
+  - multisetKey: 88044
+    dieCount: 5
+    seeds: 81f40c522acf2b257d038d21fd0c7a67ac9fd232
+  - multisetKey: 88045
+    dieCount: 5
+    seeds: 651d1465a8a53032ac19553af07fce4d2862b84c
+  - multisetKey: 88052
+    dieCount: 5
+    seeds: 1ddcce704e9b3c3ab7d5c57ab3a87920c1e23905
+  - multisetKey: 88093
+    dieCount: 5
+    seeds: 5b2c096b31cf2601e33cf10ddf5e8b57f9787624
+  - multisetKey: 88094
+    dieCount: 5
+    seeds: 0822710219c2b333ac7d8c255448747ad6a89b62
+  - multisetKey: 88101
+    dieCount: 5
+    seeds: 84057473ee5de865493cf2549d152d7447c0ce06
+  - multisetKey: 88150
+    dieCount: 5
+    seeds: 87969821c18aab69063f37594807d85a1ce5c44d
+  - multisetKey: 88436
+    dieCount: 5
+    seeds: a613397cf9c79971f881cc20a831d553d34ab17a
+  - multisetKey: 88437
+    dieCount: 5
+    seeds: c8383b4f46088c411a004f2cecddd5389d0b6169
+  - multisetKey: 88444
+    dieCount: 5
+    seeds: a9447f3695a9085567956a661f805f2655604c08
+  - multisetKey: 88493
+    dieCount: 5
+    seeds: 1ada0f622091757e57a9ec33ce3c8056f31efe74
+  - multisetKey: 88836
+    dieCount: 5
+    seeds: b8a8d4526f2a680a08865a65af360e6ac94b0631
+  - multisetKey: 89637
+    dieCount: 5
+    seeds: 3cfc8e30005370671aae4b3bc3647872bb7ea468
+  - multisetKey: 89638
+    dieCount: 5
+    seeds: ff10961ee602124e01ab630e3b9e7d4c254f0873
+  - multisetKey: 89639
+    dieCount: 5
+    seeds: 10ae45575302c65e418bad5710b26415a5e23542
+  - multisetKey: 89640
+    dieCount: 5
+    seeds: 3c59d10749ceed45769fc9294bfeaa2e727b5170
+  - multisetKey: 89641
+    dieCount: 5
+    seeds: 5994814c1c93051254414732ad04d0236cdd9e6b
+  - multisetKey: 89645
+    dieCount: 5
+    seeds: aa32753e01a2de25d4ae907f3757c027c2df4a6e
+  - multisetKey: 89646
+    dieCount: 5
+    seeds: b5a1e13e89a54406ad2a63733a218f154e07fa31
+  - multisetKey: 89647
+    dieCount: 5
+    seeds: b3de8d12df87f763ee70f520d2d7c2163b192e05
+  - multisetKey: 89648
+    dieCount: 5
+    seeds: 4ee2857c4312ba6ff92e002eb07b8c6af72aca4b
+  - multisetKey: 89653
+    dieCount: 5
+    seeds: 5ede3b3bba1f6402acb2725ef201aa10a1f9635a
+  - multisetKey: 89654
+    dieCount: 5
+    seeds: ef28a94f5dbe736d2cc2182472405e41c6bfdc7c
+  - multisetKey: 89655
+    dieCount: 5
+    seeds: 01cab93940ab9c53dd6dcc3c3e6d931314e11756
+  - multisetKey: 89661
+    dieCount: 5
+    seeds: 5ff7263351f88346975ef54744ce5557501aab43
+  - multisetKey: 89662
+    dieCount: 5
+    seeds: e113cc4affb8854d93f0e2602970f966023a845a
+  - multisetKey: 89669
+    dieCount: 5
+    seeds: e57bb252d1b8d043c16f2b72d19d3c6417074071
+  - multisetKey: 89694
+    dieCount: 5
+    seeds: cd323d26c1d8204a90953c53d976f82783c68d28
+  - multisetKey: 89695
+    dieCount: 5
+    seeds: 3264ff2ff99e4d0a3e4e3015946be04d54b57059
+  - multisetKey: 89696
+    dieCount: 5
+    seeds: b2966d7aca76af7d904fa4781c78ec14ebbae941
+  - multisetKey: 89697
+    dieCount: 5
+    seeds: d68fbc40235cfa4ab642bc0cc5042745483d5f01
+  - multisetKey: 89702
+    dieCount: 5
+    seeds: ca06d8572f1d7d1da058af6dccf8644af54b4114
+  - multisetKey: 89703
+    dieCount: 5
+    seeds: 0a93dd61bd4e55670c423a7cab94ea38c85ec266
+  - multisetKey: 89704
+    dieCount: 5
+    seeds: 3b69e52a0d89f45102512a7b49ee1e4aa63a8007
+  - multisetKey: 89710
+    dieCount: 5
+    seeds: c0d369092d9eee5a8f904f79afb47358039e4806
+  - multisetKey: 89711
+    dieCount: 5
+    seeds: aa829a3d09d7be461701ad2e72d90001b6157105
+  - multisetKey: 89718
+    dieCount: 5
+    seeds: b8491b16a57d8a7e4ce1ba3340532b56914f5061
+  - multisetKey: 89751
+    dieCount: 5
+    seeds: 4899f10f836b3716e3d0fc5b9d9e481efa60e119
+  - multisetKey: 89752
+    dieCount: 5
+    seeds: f17e204daf01ca712da1916a4faba45ae0a8f926
+  - multisetKey: 89753
+    dieCount: 5
+    seeds: 019a9443375d334edd5ff055a4cd1676389e4549
+  - multisetKey: 89759
+    dieCount: 5
+    seeds: a45256100f7f3c518cf1921a30b5164f7c4ec84d
+  - multisetKey: 89760
+    dieCount: 5
+    seeds: e0d86f2cbd67b31410c07f1151402f0ea8537b16
+  - multisetKey: 89767
+    dieCount: 5
+    seeds: eeb4f26a14bad2777abdc10dc436a7626754bd66
+  - multisetKey: 89808
+    dieCount: 5
+    seeds: 4ccdef5f95896f5d53a972416f509d623016087c
+  - multisetKey: 89809
+    dieCount: 5
+    seeds: ec10da1d046f8b4f757b68593b284c5795c1d71e
+  - multisetKey: 89816
+    dieCount: 5
+    seeds: d50fc77f434654270f1a1a04bd2c830e3d4afa58
+  - multisetKey: 89865
+    dieCount: 5
+    seeds: 85773433d345fc04780b8c3ca974b502da24a17b
+  - multisetKey: 90037
+    dieCount: 5
+    seeds: 58b65d29c41a3a01c9cbf205f2938a12072bea46
+  - multisetKey: 90038
+    dieCount: 5
+    seeds: 61ad506f02204c3eb4e8976bc79b8b1c2e01010c
+  - multisetKey: 90039
+    dieCount: 5
+    seeds: 9cb6c46a1ca9db2fcd6a2f17056dc71ada447963
+  - multisetKey: 90040
+    dieCount: 5
+    seeds: 377c3d346c6b4e13c653f24525f49663f4cb5505
+  - multisetKey: 90045
+    dieCount: 5
+    seeds: 2cb5a20339f18400aa014513cf34be64a9f64f11
+  - multisetKey: 90046
+    dieCount: 5
+    seeds: ad0560406d832258c78a435dc67e7d6b90977650
+  - multisetKey: 90047
+    dieCount: 5
+    seeds: 0178100674680e3fcce66a77475669386073d748
+  - multisetKey: 90053
+    dieCount: 5
+    seeds: 3f695351719bd05c2811ef18c896ca7e6edf593e
+  - multisetKey: 90054
+    dieCount: 5
+    seeds: b29ae51735f43540fba5cc421d4cd259adcd0840
+  - multisetKey: 90061
+    dieCount: 5
+    seeds: 42cf526d6d72f565745b9f521b676523bf8fef7e
+  - multisetKey: 90094
+    dieCount: 5
+    seeds: 2e70271a98f0fb1e25593a245cd69b4caf1e0435
+  - multisetKey: 90095
+    dieCount: 5
+    seeds: f6df434462e1547793b3f82214fec61e71d56f43
+  - multisetKey: 90096
+    dieCount: 5
+    seeds: 1b78374348655a4396b43f2a13db3971eaf95a65
+  - multisetKey: 90102
+    dieCount: 5
+    seeds: c4ffc7386ff12b04b6467312ae2d38661f4e7e09
+  - multisetKey: 90103
+    dieCount: 5
+    seeds: fe80d13b13aaa93bc2a22375ce7ea11d46ed7a45
+  - multisetKey: 90110
+    dieCount: 5
+    seeds: f916cf11246a94339680d70e38ef625826455b2f
+  - multisetKey: 90151
+    dieCount: 5
+    seeds: 081dc15326583a45f5896342489ad61548f98f44
+  - multisetKey: 90152
+    dieCount: 5
+    seeds: dec0bf3686c9eb0febf6a34fd83e4e0dd69d3377
+  - multisetKey: 90159
+    dieCount: 5
+    seeds: 126dff65b0c09b74229e477570b9ab459a3dd10e
+  - multisetKey: 90208
+    dieCount: 5
+    seeds: 5b594813810d3317455c7850223b6424ff573b1a
+  - multisetKey: 90437
+    dieCount: 5
+    seeds: 1cebe942447a922b8f99f813c6b17f1c1ca65c0d
+  - multisetKey: 90438
+    dieCount: 5
+    seeds: b512231cdb270d16d2398e67189feb081e1a721e
+  - multisetKey: 90439
+    dieCount: 5
+    seeds: 555a7d55b0de5f01349bfa71f5c38303e6479b60
+  - multisetKey: 90445
+    dieCount: 5
+    seeds: c504ec76173532505f63f54eb38d49434a8c4331
+  - multisetKey: 90446
+    dieCount: 5
+    seeds: 654c582f3c7efb4179089111bb2a490f021f6a36
+  - multisetKey: 90453
+    dieCount: 5
+    seeds: b258f5675f28c635c8a16c3b8f94390ea0ce2321
+  - multisetKey: 90494
+    dieCount: 5
+    seeds: 3593cc5268779331ff3699334c5a723a5b26af08
+  - multisetKey: 90495
+    dieCount: 5
+    seeds: 1b35bb2f2bdfc5237890d0739dda1a7634d7fe55
+  - multisetKey: 90502
+    dieCount: 5
+    seeds: 8ddceb7c3cce704414dc431bf28d90475655ca49
+  - multisetKey: 90551
+    dieCount: 5
+    seeds: 7524393535b4db1d05b0840e0d12613755adb406
+  - multisetKey: 90837
+    dieCount: 5
+    seeds: 28091d2a13a56c4af220da14df19176264c70a35
+  - multisetKey: 90838
+    dieCount: 5
+    seeds: 2462a536ea7dd7430bd9a05d12448e455ca63274
+  - multisetKey: 90845
+    dieCount: 5
+    seeds: 96cdc87c9302ad62034c34599f6f5e3d5c43fb6c
+  - multisetKey: 90894
+    dieCount: 5
+    seeds: ecfa937b3915db587815a062347f23220baf7355
+  - multisetKey: 91237
+    dieCount: 5
+    seeds: cd76270dcb243354bc35683d64504033f2430e3d
+  - multisetKey: 92438
+    dieCount: 5
+    seeds: 57d74e4b2b49f20e64ea6210e81a78441c282a39
+  - multisetKey: 92439
+    dieCount: 5
+    seeds: fcfcb9671da9a11ad87dbb1697359e260a205647
+  - multisetKey: 92440
+    dieCount: 5
+    seeds: 4c84d12e4c8c4068ee5ac5201f121014f813bc5b
+  - multisetKey: 92441
+    dieCount: 5
+    seeds: 1c2b340bf82ac9676b12c548da5d940d0d617c21
+  - multisetKey: 92446
+    dieCount: 5
+    seeds: f6dc526dd2ca48052c1b1f30e90ddd137644eb57
+  - multisetKey: 92447
+    dieCount: 5
+    seeds: e514cb22399ad9528128766fe02f6a4b0223c23a
+  - multisetKey: 92448
+    dieCount: 5
+    seeds: 8fbd945bb74fe61fdf156c463d9a466a43f83d12
+  - multisetKey: 92454
+    dieCount: 5
+    seeds: b9bdaf29ea33bc45b5ff0f14926ca14cbae5d95b
+  - multisetKey: 92455
+    dieCount: 5
+    seeds: 8d92653a6e31c173c6d5093829889f1434e44209
+  - multisetKey: 92462
+    dieCount: 5
+    seeds: 06503b27d563d27fc1f3d6368521f74dadcd5708
+  - multisetKey: 92495
+    dieCount: 5
+    seeds: a3afd11d1ebc521c794e656d9022ae04d66a2d6b
+  - multisetKey: 92496
+    dieCount: 5
+    seeds: f945d66c91600c4e3862287ef3d11500d1a71e60
+  - multisetKey: 92497
+    dieCount: 5
+    seeds: 98f6c253f6b3ba53b78eee6c8a758941704d0638
+  - multisetKey: 92503
+    dieCount: 5
+    seeds: 61928601baa04135c9769b42c3090951c9a97854
+  - multisetKey: 92504
+    dieCount: 5
+    seeds: d23afc3998e58e5da787de55309c12685a9a595c
+  - multisetKey: 92511
+    dieCount: 5
+    seeds: 34355404737a1d7699f8d87b98bfdf387fe03551
+  - multisetKey: 92552
+    dieCount: 5
+    seeds: 9a075b35d42ad621ee81f879a4a6d23baf156a59
+  - multisetKey: 92553
+    dieCount: 5
+    seeds: 2407c11f211f660a8d807144e6b03e464bc9cf11
+  - multisetKey: 92560
+    dieCount: 5
+    seeds: 7403cb2b8613395862ca0276e4d11930bdd8221d
+  - multisetKey: 92609
+    dieCount: 5
+    seeds: cd3b2b7d4d317a77fa7a0d448d905531d8b67976
+  - multisetKey: 92838
+    dieCount: 5
+    seeds: d4fe0c018cff4402f888ce50dd74bc75f27c0a7c
+  - multisetKey: 92839
+    dieCount: 5
+    seeds: 4cbaa96bf8dd394e19f74a32d8797c29d9b18f10
+  - multisetKey: 92840
+    dieCount: 5
+    seeds: c9625927a650765648edf86dbe776e7d45990718
+  - multisetKey: 92846
+    dieCount: 5
+    seeds: fefcb10f10f0b1340163426714554c1bb43efb4a
+  - multisetKey: 92847
+    dieCount: 5
+    seeds: 54219a3b7356867e414c9324e5e72417154bf65f
+  - multisetKey: 92854
+    dieCount: 5
+    seeds: 41db805375b8c76e9c18352000c39c0fcf6fda6d
+  - multisetKey: 92895
+    dieCount: 5
+    seeds: 7d784f286cfd5c55b0bd7530907c157e9555a05a
+  - multisetKey: 92896
+    dieCount: 5
+    seeds: 64e72b5b82ebc208804c807dc0062b76dc84c14c
+  - multisetKey: 92903
+    dieCount: 5
+    seeds: 07035b63a9c8bd28e25280112d318b7da3e12036
+  - multisetKey: 92952
+    dieCount: 5
+    seeds: 4216063434a0c5197ee10a1d6009bb61f62b0517
+  - multisetKey: 93238
+    dieCount: 5
+    seeds: c8444b290a3c4575435d4a0db4ba3e2a7295c776
+  - multisetKey: 93239
+    dieCount: 5
+    seeds: c4c3fe468c0bb641a4abf9527a4a51038acbe259
+  - multisetKey: 93246
+    dieCount: 5
+    seeds: 58d8f747ae421e0c78f7ed2972b77b62356e9459
+  - multisetKey: 93295
+    dieCount: 5
+    seeds: 7e8f5961b0e8153b3ff04e7b3751c767fdba0a44
+  - multisetKey: 93638
+    dieCount: 5
+    seeds: 1fb97f572c4e0565a6090d4503f983158470744e
+  - multisetKey: 95239
+    dieCount: 5
+    seeds: 1b41850bd1eae76114ac0534499fbb76ceca5201
+  - multisetKey: 95240
+    dieCount: 5
+    seeds: ed928239cfcedd216c5f9e605ecec41b7ca2533e
+  - multisetKey: 95241
+    dieCount: 5
+    seeds: 3c8c265e167ec14062e042535b8db42fe4f10244
+  - multisetKey: 95247
+    dieCount: 5
+    seeds: 7faa082506796c3afa94d26e10c68f27c4ac0556
+  - multisetKey: 95248
+    dieCount: 5
+    seeds: 00ca95100ae6c53df082973bad289c77ffa1f634
+  - multisetKey: 95255
+    dieCount: 5
+    seeds: dcd01d3b621c0b0b0995a747d03c3017bc3bf34b
+  - multisetKey: 95296
+    dieCount: 5
+    seeds: 66b998345070db0a364f7449e08d2505f08a3e1c
+  - multisetKey: 95297
+    dieCount: 5
+    seeds: 4aad76226633b40096aaed6df1ead50a6afd614f
+  - multisetKey: 95304
+    dieCount: 5
+    seeds: 87cf8a54145c5036be1ba5660f104e2213b66106
+  - multisetKey: 95353
+    dieCount: 5
+    seeds: 1cdf780333493e13410b304bd986a0789d0af52d
+  - multisetKey: 95639
+    dieCount: 5
+    seeds: e354f537b21a3b63a4131024f475340091993e55
+  - multisetKey: 95640
+    dieCount: 5
+    seeds: 393d75483b92031201c066471296fe5334bd9938
+  - multisetKey: 95647
+    dieCount: 5
+    seeds: b6c3bc390d73014a6bbc585033b14e4bd41e1739
+  - multisetKey: 95696
+    dieCount: 5
+    seeds: fa7bec4597ad2e5a314ebd12eb782c56f99e854e
+  - multisetKey: 96039
+    dieCount: 5
+    seeds: 009b761583906e7063a6d3058e31290e3e10b704
+  - multisetKey: 98040
+    dieCount: 5
+    seeds: 00ea703d6b995d185233496dc85e6e1f75d8fa40
+  - multisetKey: 98041
+    dieCount: 5
+    seeds: 59db707014a4a7758b077558f3e4002475522e52
+  - multisetKey: 98048
+    dieCount: 5
+    seeds: cf343a5c416ed202cc9370565a7a180963222f1b
+  - multisetKey: 98097
+    dieCount: 5
+    seeds: e2fd5f375745a925f48d5001c8f5604a2cb8e67f
+  - multisetKey: 98440
+    dieCount: 5
+    seeds: 2d5e50238f203b13c3c7dc701108a960a0363e1f
+  - multisetKey: 100841
+    dieCount: 5
+    seeds: 79ab2e069016593ce0de975895276f712402de70

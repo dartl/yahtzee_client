@@ -43,19 +43,29 @@ namespace Yahtzee.Feedback
         [SerializeField] private Text messageLabel;
         [SerializeField] private RectTransform messageRect;
         [SerializeField] private Button dismissButton;
+        private float _dismissibleAt;
 
         public void Bind(string message, ToastKind kind, UnityAction onDismiss)
         {
             EnsureBuilt(force: false);
             ApplyKind(kind);
             ApplyMessage(message ?? string.Empty);
+            _dismissibleAt = Time.unscaledTime + 0.45f;
 
             if (dismissButton == null)
                 return;
 
             dismissButton.onClick.RemoveAllListeners();
             if (onDismiss != null)
-                dismissButton.onClick.AddListener(onDismiss);
+            {
+                dismissButton.onClick.AddListener(() =>
+                {
+                    if (Time.unscaledTime < _dismissibleAt)
+                        return;
+
+                    onDismiss();
+                });
+            }
         }
 
         public static ToastView Create(Transform parent)

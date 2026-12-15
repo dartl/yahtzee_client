@@ -98,7 +98,21 @@ namespace Yahtzee.Audio
             _music.playOnAwake = false;
             _music.loop = true;
             _music.spatialBlend = 0f;
+            PrewarmDiceClips();
             ApplyMusicState();
+        }
+
+        private void PrewarmDiceClips()
+        {
+            for (var variant = 0; variant < 4; variant++)
+            {
+                var trayKey = "dice_tray_" + variant;
+                var clickKey = "dice_click_" + variant;
+                if (!_clips.ContainsKey(trayKey))
+                    _clips[trayKey] = BuildTrayHit(variant);
+                if (!_clips.ContainsKey(clickKey))
+                    _clips[clickKey] = BuildDiceClick(variant);
+            }
         }
 
         private void OnDestroy()
@@ -114,7 +128,21 @@ namespace Yahtzee.Audio
 
         public static void PlayDiceRoll()
         {
-            Ensure().PlayBuilt("dice_clack", BuildDiceClacks, 0.34f);
+            PlayDiceTrayHit(0.7f);
+        }
+
+        public static void PlayDiceTrayHit(float strength)
+        {
+            var gain = Mathf.Clamp(strength, 0.25f, 1f);
+            var variant = UnityEngine.Random.Range(0, 4);
+            Ensure().PlayBuilt("dice_tray_" + variant, () => BuildTrayHit(variant), 0.28f + gain * 0.22f);
+        }
+
+        public static void PlayDiceClick(float strength)
+        {
+            var gain = Mathf.Clamp(strength, 0.2f, 1f);
+            var variant = UnityEngine.Random.Range(0, 4);
+            Ensure().PlayBuilt("dice_click_" + variant, () => BuildDiceClick(variant), 0.18f + gain * 0.2f);
         }
 
         public static void PlayScoreWrite()
@@ -209,40 +237,58 @@ namespace Yahtzee.Audio
             return clip;
         }
 
-        private static AudioClip BuildDiceClacks()
+        private static AudioClip BuildTrayHit(int variant)
         {
             const int rate = 22050;
-            const float seconds = 0.28f;
+            const float seconds = 0.11f;
             var samples = Mathf.Max(1, Mathf.RoundToInt(rate * seconds));
             var data = new float[samples];
-            var hits = new[] { 0.00f, 0.045f, 0.09f, 0.14f, 0.185f };
-            var tones = new[] { 920f, 780f, 1040f, 860f, 720f };
-
-            for (var h = 0; h < hits.Length; h++)
+            var bodyHz = 148f + variant * 17f;
+            var knockHz = 310f + variant * 23f;
+            var seed = 17 + variant * 13;
+            var low = 0f;
+            for (var i = 0; i < samples; i++)
             {
-                var start = Mathf.RoundToInt(hits[h] * rate);
-                var length = Mathf.RoundToInt(0.028f * rate);
-                var hz = tones[h];
-                for (var i = 0; i < length; i++)
-                {
-                    var index = start + i;
-                    if (index >= samples)
-                        break;
-
-                    var t = i / (float)rate;
-                    var env = Mathf.Exp(-i / (rate * 0.012f));
-                    var tick = Mathf.Sin(2f * Mathf.PI * hz * t) * env * 0.55f;
-                    var grain = (Mathf.PerlinNoise(i * 0.37f, h * 12.7f) * 2f - 1f) * env * 0.18f;
-                    data[index] += tick + grain;
-                }
+                var t = i / (float)rate;
+                var noise = HashNoise(i + seed);
+                low = low * 0.72f + noise * 0.28f;
+                var attack = Mathf.Exp(-t * 38f);
+                var wood = Mathf.Sin(2f * Mathf.PI * bodyHz * t) * Mathf.Exp(-t * 22f);
+                var knock = Mathf.Sin(2f * Mathf.PI * knockHz * t) * Mathf.Exp(-t * 46f);
+                data[i] = Mathf.Clamp(low * attack * 0.55f + wood * 0.42f + knock * 0.18f, -1f, 1f);
             }
 
-            for (var i = 0; i < samples; i++)
-                data[i] = Mathf.Clamp(data[i], -1f, 1f);
-
-            var clip = AudioClip.Create("dice_clack", samples, 1, rate, false);
+            var clip = AudioClip.Create("dice_tray", samples, 1, rate, false);
             clip.SetData(data, 0);
             return clip;
+        }
+
+        private static AudioClip BuildDiceClick(int variant)
+        {
+            const int rate = 22050;
+            const float seconds = 0.045f;
+            var samples = Mathf.Max(1, Mathf.RoundToInt(rate * seconds));
+            var data = new float[samples];
+            var hz = 1180f + variant * 140f;
+            var seed = 41 + variant * 9;
+            for (var i = 0; i < samples; i++)
+            {
+                var t = i / (float)rate;
+                var env = Mathf.Exp(-t * 90f);
+                var click = Mathf.Sin(2f * Mathf.PI * hz * t) * env * 0.34f;
+                var chip = HashNoise(i + seed) * env * 0.46f;
+                data[i] = Mathf.Clamp(click + chip, -1f, 1f);
+            }
+
+            var clip = AudioClip.Create("dice_click", samples, 1, rate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static float HashNoise(int index)
+        {
+            var n = (index * 1103515245 + 12345) & 0x7fffffff;
+            return n / 1073741824f - 1f;
         }
 
         private static AudioClip BuildTone(float hz, float seconds, bool fall, float gain)

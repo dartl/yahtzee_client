@@ -44,6 +44,23 @@ namespace Yahtzee.UI
         private void Awake()
         {
             _menu = GetComponent<MainMenuScreen>();
+            if (!LanguageFontPacks.IsReady(GameLocale.Current))
+            {
+                StartCoroutine(ShowProfileAfterFonts());
+                return;
+            }
+
+            EnsureProfileLabels();
+            ShowStoredProfile();
+        }
+
+        private System.Collections.IEnumerator ShowProfileAfterFonts()
+        {
+            var load = LanguageFontPacks.EnsureAsync(GameLocale.Current);
+            while (!load.IsCompleted)
+                yield return null;
+            if (this == null)
+                yield break;
             EnsureProfileLabels();
             ShowStoredProfile();
         }
@@ -125,22 +142,6 @@ namespace Yahtzee.UI
                 if (!_banned)
                     EnterOffline();
             }
-            finally
-            {
-                if (!_banned && this != null)
-                    TryLaunchFirstRunTutorial();
-            }
-        }
-
-        private static void TryLaunchFirstRunTutorial()
-        {
-            if (TutorialCampaign.HasSeen || UIManager.Instance == null)
-                return;
-
-            GameplayScreen.PrepareTutorial();
-            if (NetworkManager.Instance != null)
-                NetworkManager.Instance.ForgetLocalMatch();
-            UIManager.Instance.SwitchToScreen(ScreenType.Gameplay);
         }
 
         private async Task Bootstrap()

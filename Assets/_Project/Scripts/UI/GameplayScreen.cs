@@ -1667,7 +1667,7 @@ namespace Yahtzee.UI
         /// One-shot menu backdrop: clear color + table cover only.
         /// Does not touch dice trays / play zones (those are gameplay-only).
         /// </summary>
-        public static void ApplyMenuSceneCamera()
+        public static void ApplyMenuSceneCamera(Transform table = null)
         {
             var camera = Camera.main;
             if (camera == null)
@@ -1675,7 +1675,7 @@ namespace Yahtzee.UI
 
             ApplyGameplayClearColor();
             ApplyGameplayCameraPose(camera);
-            CoverTable(camera);
+            CoverTable(camera, table);
 
             // Idle menu: keep the tray in a cheap default, never rebuild play margins.
             // Skip in edit mode — ClearCustomMargins uses Destroy (play-mode only).
@@ -1728,9 +1728,9 @@ namespace Yahtzee.UI
             }
         }
 
-        private static void CoverTable(Camera camera)
+        private static void CoverTable(Camera camera, Transform table = null)
         {
-            var tableObject = GameObject.Find("Table");
+            var tableObject = table != null ? table.gameObject : GameObject.Find("Table");
             if (tableObject == null)
                 return;
 
@@ -3823,6 +3823,7 @@ namespace Yahtzee.UI
             _tutorial = true;
             _tutorialStep = 0;
             _tutorialRollIndex = 0;
+            DiceThrowPresets.ResetMatchCounters();
             PlayTelemetry.Begin("tutorial", 1);
             _busy = false;
             _ourTurn = true;
@@ -3904,6 +3905,7 @@ namespace Yahtzee.UI
             _busy = false;
             _ourTurn = true;
             _rollsLeft = RollsPerTurn;
+            DiceThrowPresets.ResetMatchCounters();
             AIOpponent.ChooseForNextMatch(difficulty);
             PlayTelemetry.Begin(difficulty == AIDifficulty.Beginner ? "bot_beginner" : "bot_professional", 2);
             if (_opponent != null)
@@ -5394,7 +5396,6 @@ namespace Yahtzee.UI
                 Array.Copy(dice, copy, dice.Length);
                 _settledValues = copy;
                 _diceFlying = true;
-                GameAudio.PlayDiceRoll();
 
                 if (dicePhysics != null)
                 {

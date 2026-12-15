@@ -40,8 +40,15 @@ namespace Yahtzee.UI
 
         public const float PagePadX = 20f;
         public const float PagePadTop = 48f;
-        public const float PagePadTopPassPlay = 56f;
+        public const float PagePadTopPassPlay = PagePadTop;
         public const float PagePadBottom = 40f;
+        public const float TitleSize = 36f;
+        public const float TitleLine = 45f;
+        public const float SubtitleSize = 17f;
+        public const float SubtitleLeading = 25.5f;
+        public const float SubtitleLine = 26f;
+        public const float HeaderGap = 8f;
+        public const float HeaderHeight = 79f;
         public const float SectionGap = 24f;
         public const float CardGap = 12f;
         public const float NeutralGap = 16f;
@@ -141,6 +148,15 @@ namespace Yahtzee.UI
             if (shell?.Scroll == null)
                 return;
             ModeHubScrollFitter.Bind(shell.Scroll);
+            Rebuild(shell.Root);
+        }
+
+        public static void Rebuild(RectTransform root)
+        {
+            if (root == null || !root.gameObject.activeInHierarchy)
+                return;
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(root);
         }
 
         /// <summary>
@@ -396,22 +412,20 @@ namespace Yahtzee.UI
             copyLayout.childForceExpandHeight = false;
 
             var titleLabel = UiFactory.CreateFigmaLabel(
-                copy.transform, "Title", title, 36f, ExtraBold, Accent, TextAlignmentOptions.TopLeft);
-            titleLabel.enableWordWrapping = false;
-            titleLabel.overflowMode = TextOverflowModes.Overflow;
-            ApplyLineHeight(titleLabel, 36f, 45f);
+                copy.transform, "Title", title, TitleSize, ExtraBold, Accent, TextAlignmentOptions.TopLeft);
+            StyleMenuTitle(titleLabel, centered: false);
             var titleLe = titleLabel.gameObject.AddComponent<LayoutElement>();
-            titleLe.preferredHeight = UiFactory.FigmaPx(45f);
+            titleLe.preferredHeight = UiFactory.FigmaPx(TitleLine);
             titleLe.minHeight = titleLe.preferredHeight;
+            titleLe.flexibleWidth = 1f;
 
             var subtitleLabel = UiFactory.CreateFigmaLabel(
-                copy.transform, "Subtitle", subtitle, 17f, FontWeight.Medium, Subtitle, TextAlignmentOptions.TopLeft);
-            subtitleLabel.enableWordWrapping = true;
-            subtitleLabel.overflowMode = TextOverflowModes.Ellipsis;
-            ApplyLineHeight(subtitleLabel, 17f, 25.5f);
+                copy.transform, "Subtitle", subtitle, SubtitleSize, FontWeight.Medium, Subtitle, TextAlignmentOptions.TopLeft);
+            StyleMenuSubtitle(subtitleLabel, centered: false);
             var subtitleLe = subtitleLabel.gameObject.AddComponent<LayoutElement>();
-            subtitleLe.preferredHeight = UiFactory.FigmaPx(26f);
+            subtitleLe.preferredHeight = UiFactory.FigmaPx(SubtitleLine);
             subtitleLe.minHeight = subtitleLe.preferredHeight;
+            subtitleLe.flexibleWidth = 1f;
 
             tutorial = BuildTutorialButton(go.transform, onTutorial);
             return go.GetComponent<RectTransform>();
@@ -442,24 +456,111 @@ namespace Yahtzee.UI
             copyLayout.childForceExpandHeight = false;
 
             var titleLabel = UiFactory.CreateFigmaLabel(
-                copy.transform, "Title", title, 36f, ExtraBold, Accent, TextAlignmentOptions.Center);
-            titleLabel.enableWordWrapping = false;
-            titleLabel.overflowMode = TextOverflowModes.Overflow;
-            ApplyLineHeight(titleLabel, 36f, 45f);
+                copy.transform, "Title", title, TitleSize, ExtraBold, Accent, TextAlignmentOptions.Center);
+            StyleMenuTitle(titleLabel, centered: true);
             var titleLe = titleLabel.gameObject.AddComponent<LayoutElement>();
-            titleLe.preferredHeight = UiFactory.FigmaPx(45f);
+            titleLe.preferredHeight = UiFactory.FigmaPx(TitleLine);
             titleLe.minHeight = titleLe.preferredHeight;
+            titleLe.flexibleWidth = 1f;
 
             var subtitleLabel = UiFactory.CreateFigmaLabel(
-                copy.transform, "Subtitle", subtitle, 17f, FontWeight.Medium, Subtitle, TextAlignmentOptions.Center);
-            subtitleLabel.enableWordWrapping = true;
-            subtitleLabel.overflowMode = TextOverflowModes.Ellipsis;
-            ApplyLineHeight(subtitleLabel, 17f, 25.5f);
+                copy.transform, "Subtitle", subtitle, SubtitleSize, FontWeight.Medium, Subtitle, TextAlignmentOptions.Center);
+            StyleMenuSubtitle(subtitleLabel, centered: true);
             var subtitleLe = subtitleLabel.gameObject.AddComponent<LayoutElement>();
-            subtitleLe.preferredHeight = UiFactory.FigmaPx(26f);
+            subtitleLe.preferredHeight = UiFactory.FigmaPx(SubtitleLine);
             subtitleLe.minHeight = subtitleLe.preferredHeight;
+            subtitleLe.flexibleWidth = 1f;
 
             return go.GetComponent<RectTransform>();
+        }
+
+        /// <summary>
+        /// Centered submenu header with the same type metrics as Online/Offline.
+        /// </summary>
+        public static RectTransform CreateCenteredMenuHeader(Transform parent, string title, string subtitle)
+        {
+            return BuildCenteredHeader(parent, title, subtitle);
+        }
+
+        public static void StyleMenuTitle(TextMeshProUGUI label, bool centered)
+        {
+            if (label == null)
+                return;
+
+            label.fontSize = UiFactory.FigmaPx(TitleSize);
+            label.fontWeight = ExtraBold;
+            label.fontStyle = FontStyles.Normal;
+            label.alignment = centered ? TextAlignmentOptions.Center : TextAlignmentOptions.TopLeft;
+            label.characterSpacing = 0f;
+            label.enableAutoSizing = false;
+            label.enableWordWrapping = false;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.overflowMode = TextOverflowModes.Overflow;
+            ApplyLineHeight(label, TitleSize, TitleLine);
+        }
+
+        public static void StyleMenuSubtitle(TextMeshProUGUI label, bool centered)
+        {
+            if (label == null)
+                return;
+
+            label.fontSize = UiFactory.FigmaPx(SubtitleSize);
+            label.fontWeight = FontWeight.Medium;
+            label.fontStyle = FontStyles.Normal;
+            label.alignment = centered ? TextAlignmentOptions.Center : TextAlignmentOptions.TopLeft;
+            label.characterSpacing = 0f;
+            label.enableAutoSizing = false;
+            label.enableWordWrapping = true;
+            label.textWrappingMode = TextWrappingModes.Normal;
+            label.overflowMode = TextOverflowModes.Ellipsis;
+            ApplyLineHeight(label, SubtitleSize, SubtitleLeading);
+        }
+
+        public static void PinMenuHeader(RectTransform header)
+        {
+            if (header == null)
+                return;
+
+            var padX = Mathf.Round(UiFactory.FigmaPx(PagePadX));
+            var padTop = Mathf.Round(UiFactory.FigmaPx(PagePadTop));
+            var height = Mathf.Round(UiFactory.FigmaPx(HeaderHeight));
+            header.anchorMin = new Vector2(0f, 1f);
+            header.anchorMax = new Vector2(1f, 1f);
+            header.pivot = new Vector2(0.5f, 1f);
+            header.offsetMin = new Vector2(padX, -(padTop + height));
+            header.offsetMax = new Vector2(-padX, -padTop);
+            header.localScale = Vector3.one;
+        }
+
+        public static void PlaceMenuBand(RectTransform rect, float topFigma, float heightFigma)
+        {
+            if (rect == null)
+                return;
+
+            var parent = rect.parent as RectTransform;
+            if (parent == null || parent.rect.width < 1f || parent.rect.height < 1f)
+                return;
+
+            var left = Mathf.Round(UiFactory.FigmaPx(PagePadX));
+            var top = Mathf.Round(UiFactory.FigmaPx(topFigma));
+            var height = Mathf.Round(UiFactory.FigmaPx(heightFigma));
+            rect.anchorMin = new Vector2(left / parent.rect.width, 1f - (top + height) / parent.rect.height);
+            rect.anchorMax = new Vector2(1f - left / parent.rect.width, 1f - top / parent.rect.height);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            rect.localScale = Vector3.one;
+        }
+
+        public static void ApplyPagePadding(VerticalLayoutGroup layout)
+        {
+            if (layout == null)
+                return;
+
+            layout.padding = new RectOffset(
+                Mathf.RoundToInt(UiFactory.FigmaPx(PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(PagePadX)),
+                Mathf.RoundToInt(UiFactory.FigmaPx(PagePadTop)),
+                layout.padding.bottom);
         }
 
         private static Button BuildNeutralOption(Transform parent, string label, UnityAction onClick)

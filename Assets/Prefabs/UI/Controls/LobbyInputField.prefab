@@ -300,7 +300,6 @@ GameObject:
   - component: {fileID: 5081210095244691137}
   - component: {fileID: 4442910494136204138}
   - component: {fileID: 7897219060442123224}
-  - component: {fileID: 2714339177607535789}
   m_Layer: 0
   m_Name: LobbyInputField
   m_TagString: Untagged
@@ -488,18 +487,6 @@ MonoBehaviour:
   m_FlexibleWidth: 1
   m_FlexibleHeight: 0
   m_LayoutPriority: 1
---- !u!114 &2714339177607535789
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7735915689398611861}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Yahtzee.UI.LobbyInputFocusChrome
 --- !u!1 &8156076996025042603
 GameObject:
   m_ObjectHideFlags: 0

@@ -12,6 +12,7 @@ namespace Yahtzee.UI
     {
         private ScrollRect _scroll;
         private int _attempts;
+        private float _fittedViewHeight = -1f;
 
         public static void Bind(ScrollRect scroll)
         {
@@ -24,6 +25,7 @@ namespace Yahtzee.UI
 
             fitter._scroll = scroll;
             fitter._attempts = 0;
+            fitter._fittedViewHeight = -1f;
             fitter.enabled = true;
         }
 
@@ -35,7 +37,6 @@ namespace Yahtzee.UI
                 return;
             }
 
-            Canvas.ForceUpdateCanvases();
             var viewHeight = _scroll.viewport.rect.height;
             if (viewHeight < 8f)
             {
@@ -53,12 +54,17 @@ namespace Yahtzee.UI
             }
 
             UiFactory.FinalizeMenuForm(_scroll);
+            _fittedViewHeight = viewHeight;
             enabled = false;
         }
 
         private void OnRectTransformDimensionsChange()
         {
             if (_scroll == null)
+                return;
+
+            var viewHeight = _scroll.viewport != null ? _scroll.viewport.rect.height : 0f;
+            if (_fittedViewHeight > 0f && Mathf.Abs(viewHeight - _fittedViewHeight) < 8f)
                 return;
 
             _attempts = 0;

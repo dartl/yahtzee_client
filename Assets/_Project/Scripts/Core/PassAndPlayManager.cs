@@ -45,6 +45,7 @@ namespace Yahtzee.Core
         public static PassAndPlayManager Begin(int playerCount)
         {
             var count = playerCount < MinPlayers ? MinPlayers : playerCount > MaxPlayers ? MaxPlayers : playerCount;
+            DiceThrowPresets.ResetMatchCounters();
             Active = new PassAndPlayManager(count);
             return Active;
         }
